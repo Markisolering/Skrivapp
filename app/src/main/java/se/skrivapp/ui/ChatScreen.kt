@@ -32,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.SpeakerNotesOff
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
@@ -92,6 +94,9 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     val error by vm.error.collectAsState()
     val playing by vm.playingMessageId.collectAsState()
     val headerExpanded by vm.headerExpanded.collectAsState()
+    val textAi by vm.textAi.collectAsState()
+    val mixedAi by vm.mixedAi.collectAsState()
+    val conversationOn by vm.conversationOn.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -120,7 +125,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
 
     GlassScaffold(
         title = c.title.ifBlank { "Chatt" },
-        subtitle = status ?: participants.joinToString(", ") { it.name },
+        subtitle = status ?: (participants.joinToString(", ") { it.name } + " · " + textAi),
         onBack = back,
         actions = {
             Box {
@@ -159,6 +164,8 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
                 onEdit = { showParticipants = true },
                 imagesOn = c.allowImages,
                 onToggleImages = { vm.setAllowImages(!c.allowImages) },
+                conversationOn = if (mixedAi) conversationOn else null,
+                onToggleConversation = vm::toggleConversation,
             )
         },
         headerExpanded = headerExpanded,
@@ -231,6 +238,9 @@ private fun ParticipantBar(
     onEdit: () -> Unit,
     imagesOn: Boolean,
     onToggleImages: () -> Unit,
+    /** null = dölj knappen (alla använder samma AI). */
+    conversationOn: Boolean?,
+    onToggleConversation: () -> Unit,
 ) {
     val g = Glass.colors
     LazyRow(
@@ -261,6 +271,21 @@ private fun ParticipantBar(
                     )
                 },
             )
+        }
+        if (conversationOn != null) {
+            item {
+                // Synkad med Inställningar → "Pratar med varandra".
+                GlassPill(
+                    if (conversationOn) "AI-samtal på" else "AI-samtal av", selected = false, onClick = onToggleConversation,
+                    leading = {
+                        Icon(
+                            if (conversationOn) Icons.Default.Forum else Icons.Default.SpeakerNotesOff,
+                            if (conversationOn) "Stäng av AI-samtal" else "Låt AI:erna prata med varandra",
+                            tint = if (conversationOn) g.accent else g.secondaryText, modifier = Modifier.size(20.dp),
+                        )
+                    },
+                )
+            }
         }
         items(participants, key = { it.id }) { p ->
             val active = p.id in activeIds

@@ -18,6 +18,8 @@ data class Character(
     val voice: String = "",
     val avatarPath: String? = null,
     val colorIndex: Int = 0,
+    /** Egen text-AI för karaktären ([Provider]), eller null för appens standard. */
+    val chatProvider: String? = null,
 )
 
 @Serializable
@@ -109,6 +111,16 @@ data class Chat(
 )
 
 /** Leverantörer som kan väljas för de olika funktionerna. */
+/** Hur karaktärerna (och deras AI) reagerar på varandra i en gruppchatt. */
+object Interaction {
+    /** Var för sig: svarar bara dig och ser inte de andras svar i samma omgång. */
+    const val INDEPENDENT = "independent"
+    /** Reagerar: ser och kan kommentera varandras svar. */
+    const val REACT = "react"
+    /** Pratar med varandra: fortsätter sinsemellan några rundor efter att ha svarat dig. */
+    const val CONVERSATION = "conversation"
+}
+
 /** Hur bild-AI:n får veta hur karaktärerna ser ut. */
 object Likeness {
     /** Utseendebeskrivningen från karaktärskortet skickas med. */
@@ -199,6 +211,14 @@ data class AppSettings(
     // --- Bilder av karaktärer ---
     /** Hur bild-AI:n får veta hur karaktärerna ser ut, se [Likeness]. */
     val imageLikeness: String = Likeness.DESCRIPTION,
+
+    // --- Hur karaktärerna förhåller sig till varandra ---
+    /** Se [Interaction]. */
+    val characterInteraction: String = Interaction.REACT,
+    /** Antal extra rundor där karaktärerna pratar med varandra (läge [Interaction.CONVERSATION]). */
+    val conversationRounds: Int = 1,
+    /** Läget innan "Pratar med varandra" slogs på, så att knappen i chatten kan slå av till det igen. */
+    val interactionBeforeConversation: String = Interaction.REACT,
 )
 
 const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"

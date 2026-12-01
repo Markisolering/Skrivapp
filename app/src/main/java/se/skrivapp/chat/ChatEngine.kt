@@ -13,6 +13,7 @@ import se.skrivapp.ai.AiService
 import se.skrivapp.ai.ImageTag
 import se.skrivapp.background.BackgroundWork
 import se.skrivapp.data.Chat
+import se.skrivapp.data.Interaction
 import se.skrivapp.data.Media
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
@@ -106,19 +107,36 @@ class ChatEngine(
     fun send(chatId: String, text: String) {
         val chat = current(chatId) ?: return
         if (text.isNotBlank()) addMessage(chatId, Message(sender = Sender.USER, text = text.trim()))
-        if (chat.autoReply) runRound(chatId)
+        if (!chat.autoReply) return
+        // Nämner du någon vid namn svarar bara den/de (även om de är pausade).
+        val participants = chat.participantIds.mapNotNull { repo.character(it) }
+        val addressed = if (text.isNotBlank()) Addressees.find(text, participants) else null
+        runRound(chatId, addressed, conversation = addressed == null)
     }
 
-    /** Alla aktiva karaktärer svarar i tur och ordning. */
-    fun runRound(chatId: String) = launch(chatId, "Karaktärerna svarar…", { "Nya svar i ${title(chatId)}" }) {
-        val chat = current(chatId) ?: return@launch
-        val speakers = chat.participantIds.filter { it in chat.activeIds }
-        if (speakers.isEmpty()) {
-            setError(chatId, "Ingen aktiv karaktär. Tryck på en deltagare överst för att aktivera.")
-            return@launch
+    /**
+     * Karaktärerna svarar i tur och ordning: [only] om angivet (tilltalade vid namn),
+     * annars alla aktiva.
+     */
+    fun runRound(chatId: String, only: List<String>? = null, conversation: Boolean = false) =
+        launch(chatId, "Karaktärerna svarar…", { "Nya svar i ${title(chatId)}" }) {
+            val chat = current(chatId) ?: return@launch
+            val speakers = only?.filter { it in chat.participantIds }
+                ?: chat.participantIds.filter { it in chat.activeIds }
+            if (speakers.isEmpty()) {
+                setError(chatId, "Ingen aktiv karaktär. Tryck på en deltagare överst för att aktivera.")
+                return@launch
+            }
+            for (id in speakers) replyAs(chatId, id)
+
+            // Läget "Pratar med varandra": fortsätt några rundor sinsemellan.
+            val settings = repo.settings.value
+            if (conversation && speakers.size > 1 && settings.characterInteraction == Interaction.CONVERSATION) {
+                repeat(settings.conversationRounds.coerceIn(1, 3)) {
+                    for (id in speakers) replyAs(chatId, id)
+                }
+            }
         }
-        for (id in speakers) replyAs(chatId, id)
-    }
 
     /** Låt en specifik karaktär svara. */
     fun askCharacter(chatId: String, characterId: String) {

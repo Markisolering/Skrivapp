@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import se.skrivapp.data.Interaction
 import se.skrivapp.data.Likeness
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,16 +58,19 @@ private val TABS = listOf("Allmänt", "OpenAI", "Anthropic", "Egen AI", "Ex-Huma
 fun SettingsScreen(back: () -> Unit) {
     val application = app()
     val repo = application.repo
-    var s by remember { mutableStateOf(repo.settings.value) }
+    // Läser direkt från de sparade inställningarna, så att ändringar från chatten syns här (och tvärtom).
+    val s by repo.settings.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showUpdate by remember { mutableStateOf(false) }
     val update by application.updater.available.collectAsState()
-    val save = { repo.saveSettings(s); back() }
+    // Varje ändring sparas direkt – oavsett om man lämnar med "Klar", pilen eller telefonens bakåtknapp.
+    val set: (AppSettings) -> Unit = { repo.saveSettings(it) }
 
     GlassScaffold(
         title = "Inställningar",
         onBack = back,
-        actions = { GlassButton("Spara", onClick = save, prominent = true) },
+        subtitle = "Ändringar sparas direkt",
+        actions = { GlassButton("Klar", onClick = back, prominent = true) },
     ) { padding ->
         Column(
             Modifier
@@ -78,11 +82,11 @@ fun SettingsScreen(back: () -> Unit) {
             GlassTabs(TABS, tab, { tab = it })
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 when (tab) {
-                    0 -> GeneralTab(s, { s = it }, hasUpdate = update != null) { repo.saveSettings(s); showUpdate = true }
-                    1 -> OpenAiTab(s) { s = it }
-                    2 -> AnthropicTab(s) { s = it }
-                    3 -> CustomTab(s) { s = it }
-                    4 -> ExHumanTab(s) { s = it }
+                    0 -> GeneralTab(s, set, hasUpdate = update != null) { showUpdate = true }
+                    1 -> OpenAiTab(s, set)
+                    2 -> AnthropicTab(s, set)
+                    3 -> CustomTab(s, set)
+                    4 -> ExHumanTab(s, set)
                 }
                 Text(
                     "Nycklarna sparas bara lokalt i appen och skickas endast till respektive leverantör.",
@@ -108,7 +112,7 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
 
     GlassSection("Vem gör vad", footer = "Nycklar och modeller ställer du in under respektive flik.") {
         ProviderRow(
-            "Text", s.chatProvider,
+            "Text (standard)", s.chatProvider,
             listOf(Provider.ANTHROPIC to "Anthropic", Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
         ) { set(s.copy(chatProvider = it)) }
         Hairline()
@@ -124,6 +128,42 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
             "Röst", s.ttsProvider,
             listOf(Provider.OPENAI to "OpenAI", Provider.ELEVENLABS to "ElevenLabs", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
         ) { set(s.copy(ttsProvider = it)) }
+    }
+
+    CharacterAiSection(s)
+
+    GlassSection(
+        "Reagerar karaktärerna på varandra?",
+        footer = "Gäller alla gruppchattar, även när karaktärerna använder olika AI.",
+    ) {
+        LikenessOption(
+            s.characterInteraction == Interaction.INDEPENDENT, "Var för sig",
+            "Var och en svarar bara dig och ser inte de andras svar i samma omgång.",
+        ) { set(s.copy(characterInteraction = Interaction.INDEPENDENT)) }
+        Hairline()
+        LikenessOption(
+            s.characterInteraction == Interaction.REACT, "Reagerar (standard)",
+            "De ser varandras svar och kan kommentera dem.",
+        ) { set(s.copy(characterInteraction = Interaction.REACT)) }
+        Hairline()
+        LikenessOption(
+            s.characterInteraction == Interaction.CONVERSATION, "Pratar med varandra",
+            "Efter att ha svarat dig fortsätter de prata sinsemellan några rundor. Gäller inte när du " +
+                "tilltalar någon vid namn. Tryck Stoppa för att avbryta.",
+        ) {
+            if (s.characterInteraction != Interaction.CONVERSATION) {
+                set(s.copy(characterInteraction = Interaction.CONVERSATION, interactionBeforeConversation = s.characterInteraction))
+            }
+        }
+        if (s.characterInteraction == Interaction.CONVERSATION) {
+            Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Extra rundor", style = MaterialTheme.typography.titleSmall, color = Glass.colors.text)
+                GlassSegmented(
+                    listOf("1" to "1", "2" to "2", "3" to "3"), s.conversationRounds.toString(),
+                    { set(s.copy(conversationRounds = it.toInt())) },
+                )
+            }
+        }
     }
 
     GlassSection(
@@ -304,6 +344,65 @@ private fun ExHumanTab(s: AppSettings, set: (AppSettings) -> Unit) {
 }
 
 // ---------------------------------------------------------------------------- byggstenar
+
+/** Lista över karaktärerna och vilken text-AI var och en använder – kan ändras direkt. */
+@Composable
+private fun CharacterAiSection(s: AppSettings) {
+    val application = app()
+    val characters by application.repo.characters.collectAsState()
+    val g = Glass.colors
+    val default = application.ai.providerName(s.chatProvider, s)
+    val options = listOf(
+        null to "Standard ($default)",
+        Provider.ANTHROPIC to "Anthropic",
+        Provider.OPENAI to "OpenAI",
+        Provider.CUSTOM to s.customName,
+        Provider.EXHUMAN to "Ex-Human",
+    )
+    val custom = characters.filter { it.chatProvider != null }
+    GlassSection(
+        "Karaktärernas text-AI",
+        footer = if (custom.isEmpty()) {
+            "Alla karaktärer använder standard ($default). Tryck på en karaktär för att ge den en egen AI."
+        } else {
+            custom.joinToString(", ") { "${it.name} → ${application.ai.providerName(it.chatProvider!!, s)}" } +
+                ". Övriga använder standard ($default)."
+        },
+    ) {
+        characters.forEachIndexed { i, c ->
+            if (i > 0) Hairline()
+            var open by remember { mutableStateOf(false) }
+            Box {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { open = true }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(c, 32.dp)
+                    Text(c.name, style = MaterialTheme.typography.bodyLarge, color = g.text,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                    val own = c.chatProvider != null
+                    Text(
+                        if (own) application.ai.providerName(c.chatProvider!!, s) else "Standard",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (own) g.accent else g.secondaryText,
+                    )
+                    Icon(Icons.Default.ArrowDropDown, null, tint = g.secondaryText)
+                }
+                GlassMenu(expanded = open, onDismissRequest = { open = false }) {
+                    options.forEach { (key, label) ->
+                        DropdownMenuItem(
+                            text = { Text((if (c.chatProvider == key) "✓ " else "    ") + label) },
+                            onClick = { application.repo.upsertCharacter(c.copy(chatProvider = key)); open = false },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun LikenessOption(selected: Boolean, title: String, help: String, onClick: () -> Unit) {

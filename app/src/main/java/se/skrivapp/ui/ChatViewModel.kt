@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import se.skrivapp.SkrivApp
 import se.skrivapp.data.Chat
+import se.skrivapp.data.Interaction
 import se.skrivapp.data.MediaType
 import java.io.File
 
@@ -15,7 +17,7 @@ import java.io.File
  * Tunn koppling mellan chattskärmen och [se.skrivapp.chat.ChatEngine]. Själva arbetet
  * körs i appen, så det fortsätter även om man lämnar chatten eller appen.
  */
-class ChatViewModel(app: SkrivApp, private val chatId: String) : ViewModel() {
+class ChatViewModel(private val app: SkrivApp, private val chatId: String) : ViewModel() {
 
     private val repo = app.repo
     private val engine = app.engine
@@ -70,6 +72,35 @@ class ChatViewModel(app: SkrivApp, private val chatId: String) : ViewModel() {
     fun setAutoReply(on: Boolean) = repo.updateChat(chatId) { it.copy(autoReply = on) }
     fun setAutoSpeak(on: Boolean) = repo.updateChat(chatId) { it.copy(autoSpeak = on) }
     fun setAllowImages(on: Boolean) = repo.updateChat(chatId) { it.copy(allowImages = on) }
+
+    /** Vilken AI som skriver karaktärernas repliker just nu (visas i rubriken). */
+    val textAi: StateFlow<String> = combine(repo.settings, repo.characters, chat) { s, chars, c ->
+        // Har karaktärerna olika AI visas alla, t.ex. "Anthropic + OpenAI".
+        val providers = c?.participantIds.orEmpty()
+            .map { id -> app.ai.chatProviderFor(chars.firstOrNull { it.id == id }, s) }
+            .ifEmpty { listOf(s.chatProvider) }
+            .distinct()
+        providers.joinToString(" + ") { app.ai.providerName(it, s) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, app.ai.providerName(repo.settings.value.chatProvider))
+
+    /** Använder karaktärerna i chatten olika text-AI? Då visas knappen för AI-samtal. */
+    val mixedAi: StateFlow<Boolean> = combine(repo.settings, repo.characters, chat) { s, chars, c ->
+        c?.participantIds.orEmpty()
+            .map { id -> app.ai.chatProviderFor(chars.firstOrNull { it.id == id }, s) }
+            .distinct().size > 1
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Synkad med inställningen "Reagerar karaktärerna på varandra?". */
+    val conversationOn: StateFlow<Boolean> = repo.settings.map { it.characterInteraction == Interaction.CONVERSATION }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.characterInteraction == Interaction.CONVERSATION)
+
+    fun toggleConversation() = repo.saveSettings(repo.settings.value.let { s ->
+        if (s.characterInteraction == Interaction.CONVERSATION) {
+            s.copy(characterInteraction = s.interactionBeforeConversation)
+        } else {
+            s.copy(characterInteraction = Interaction.CONVERSATION, interactionBeforeConversation = s.characterInteraction)
+        }
+    })
 
     val headerExpanded = repo.settings.map { it.chatHeaderExpanded }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.chatHeaderExpanded)
