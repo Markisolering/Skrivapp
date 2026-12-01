@@ -81,7 +81,9 @@ class AiService(private val repo: Repository) {
     suspend fun reply(chat: Chat, speaker: Character, onDelta: (String) -> Unit): ChatResult {
         val s = settings
         if (s.chatProvider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
-        val (system, turns) = PromptBuilder.forCharacter(chat, speaker, repo.characters.value, s.userName)
+        val (system, turns) = PromptBuilder.forCharacter(
+            chat, speaker, repo.characters.value, s.userName, canSendImages = canGenerateImages(s),
+        )
         val result = chatBackend(s, s.chatProvider).stream(system, turns, onDelta)
         return result.copy(
             text = PromptBuilder.cleanReply(result.text, speaker.name),
@@ -139,20 +141,59 @@ class AiService(private val repo: Repository) {
         return m
     }
 
+    /** Om modellen har försvunnit: välj en ersättare bland kontots modeller, spara den och försök igen. */
+    private suspend fun <T> withModelFallback(
+        provider: String,
+        kind: ModelPicker.Kind,
+        model: String,
+        save: (AppSettings, String) -> AppSettings,
+        block: suspend (String) -> T,
+    ): Pair<T, String> = try {
+        block(model) to model
+    } catch (e: ModelNotFoundException) {
+        val s = settings
+        val (base, key) = if (provider == Provider.CUSTOM) s.customBaseUrl to s.customApiKey else s.openAiBaseUrl to s.openAiApiKey
+        val available = runCatching { listModels(http, base, key) }.getOrDefault(emptyList())
+        val replacement = ModelPicker.pick(kind, available, exclude = model)
+            ?: throw AiException("${e.message} Välj en annan modell under Inställningar.")
+        repo.saveSettings(save(settings, replacement))
+        block(replacement) to replacement
+    }
+
     suspend fun generateImage(prompt: String): Generated {
         val s = settings
-        val model = model(s.imageProvider, s.imageModel, s.customImageModel, "bilder")
-        val bytes = media(s, s.imageProvider, "Bilder").image(model, prompt, s.imageSize)
+        val configured = model(s.imageProvider, s.imageModel, s.customImageModel, "bilder")
+        val client = media(s, s.imageProvider, "Bilder")
+        val (bytes, model) = withModelFallback(
+            s.imageProvider, ModelPicker.Kind.IMAGE, configured,
+            { st, m -> if (s.imageProvider == Provider.CUSTOM) st.copy(customImageModel = m) else st.copy(imageModel = m) },
+        ) { m -> client.image(m, prompt, s.imageSize) }
         val file = repo.newMediaFile("png").apply { writeBytes(bytes) }
         return Generated(file, Origin(providerName(s.imageProvider, s), model, s.imageSize))
     }
 
     suspend fun generateVideo(prompt: String, onProgress: (Int) -> Unit): Generated {
         val s = settings
-        val model = model(s.videoProvider, s.videoModel, s.customVideoModel, "video")
-        val bytes = media(s, s.videoProvider, "Video").video(model, prompt, s.videoSeconds, s.videoSize, onProgress)
+        val configured = model(s.videoProvider, s.videoModel, s.customVideoModel, "video")
+        val client = media(s, s.videoProvider, "Video")
+        val (bytes, model) = withModelFallback(
+            s.videoProvider, ModelPicker.Kind.VIDEO, configured,
+            { st, m -> if (s.videoProvider == Provider.CUSTOM) st.copy(customVideoModel = m) else st.copy(videoModel = m) },
+        ) { m -> client.video(m, prompt, s.videoSeconds, s.videoSize, onProgress) }
         val file = repo.newMediaFile("mp4").apply { writeBytes(bytes) }
         return Generated(file, Origin(providerName(s.videoProvider, s), model, "${s.videoSeconds} s · ${s.videoSize}"))
+    }
+
+    /** Kan karaktärerna skicka bilder (finns en bildtjänst inställd)? */
+    fun canGenerateImages(s: AppSettings = settings): Boolean = when (s.imageProvider) {
+        Provider.CUSTOM -> s.customBaseUrl.isNotBlank() && s.customImageModel.isNotBlank()
+        else -> s.openAiApiKey.isNotBlank()
+    }
+
+    /** Modeller som en leverantör erbjuder (för väljaren i Inställningar). */
+    suspend fun availableModels(provider: String, s: AppSettings = settings): List<String> = when (provider) {
+        Provider.CUSTOM -> listModels(http, s.customBaseUrl, s.customApiKey)
+        else -> listModels(http, s.openAiBaseUrl, s.openAiApiKey)
     }
 
     suspend fun speak(character: Character?, text: String): Generated {
@@ -166,8 +207,13 @@ class AiService(private val repo: Repository) {
                 ElevenLabsClient(http, s.elevenLabsApiKey).speech(voice, model, text)
             }
             else -> {
-                model = model(s.ttsProvider, s.openAiTtsModel, s.customTtsModel, "röst")
-                media(s, s.ttsProvider, "Röst").speech(model, voice, text)
+                val client = media(s, s.ttsProvider, "Röst")
+                val (b, m) = withModelFallback(
+                    s.ttsProvider, ModelPicker.Kind.TTS, model(s.ttsProvider, s.openAiTtsModel, s.customTtsModel, "röst"),
+                    { st, mm -> if (s.ttsProvider == Provider.CUSTOM) st.copy(customTtsModel = mm) else st.copy(openAiTtsModel = mm) },
+                ) { mm -> client.speech(mm, voice, text) }
+                model = m
+                b
             }
         }
         val file = repo.newMediaFile("mp3").apply { writeBytes(bytes) }
@@ -201,6 +247,7 @@ object PromptBuilder {
         speaker: Character,
         all: List<Character>,
         userName: String,
+        canSendImages: Boolean = false,
     ): Pair<String, List<Turn>> {
         val others = chat.participantIds.filter { it != speaker.id }
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
@@ -230,6 +277,16 @@ object PromptBuilder {
             appendLine("- Håll repliken kort som i en chatt (1–4 meningar) om inte situationen kräver mer.")
             appendLine("- Handlingar kan skrivas mellan *asterisker*.")
             appendLine("- Svara på samma språk som konversationen förs på.")
+            if (canSendImages) {
+                appendLine()
+                appendLine("## Skicka bilder")
+                appendLine("Du kan skicka en riktig bild i chatten. Gör det när någon ber dig om en bild eller ett foto,")
+                appendLine("eller när det verkligen passar. Skriv då din vanliga replik och avsluta med en egen rad:")
+                appendLine("${ImageTag.EXAMPLE}")
+                appendLine("Beskrivningen ska vara på engelska, konkret och visuell (motiv, miljö, ljus, stil).")
+                appendLine("Är du själv med på bilden, beskriv ditt utseende. Högst en bild per replik.")
+                appendLine("Låtsas aldrig skicka en bild med bara ord – använd raden ovan.")
+            }
         }
 
         val turns = mutableListOf<Turn>()
@@ -250,8 +307,12 @@ object PromptBuilder {
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
                 val content = describe(m)
                 if (content.isBlank()) return@forEach
-                if (own && m.media == null) add(Role.ASSISTANT, content)
-                else add(Role.USER, "[$name]: $content")
+                when {
+                    own && m.media == null -> add(Role.ASSISTANT, content)
+                    own && m.media?.type == MediaType.IMAGE ->
+                        add(Role.ASSISTANT, listOf(m.text, ImageTag.format(m.media.prompt)).filter { it.isNotBlank() }.joinToString("\n"))
+                    else -> add(Role.USER, "[$name]: $content")
+                }
             }
 
         if (turns.isEmpty() || turns.first().role == Role.ASSISTANT) {
@@ -296,6 +357,19 @@ object PromptBuilder {
             }
             .takeLast(ExHumanClient.MAX_CONTEXT)
         return description to context
+    }
+
+    /**
+     * Lägger till utseendet för talaren och för deltagare som nämns i bildprompten,
+     * så att karaktärerna ser ut som de ska på bilderna.
+     */
+    fun withAppearances(prompt: String, speaker: Character, chat: Chat?, all: List<Character>): String {
+        val people = listOf(speaker) + chat?.participantIds.orEmpty()
+            .mapNotNull { id -> all.firstOrNull { it.id == id && it.id != speaker.id } }
+        // Bara de som nämns vid namn i prompten (modellen beskriver själv sitt eget utseende).
+        val looks = people.filter { it.appearance.isNotBlank() && prompt.contains(it.name, ignoreCase = true) }
+            .joinToString("; ") { "${it.name} looks like: ${it.appearance}" }
+        return if (looks.isBlank()) prompt else "$prompt. $looks"
     }
 
     /** Enkel scenbeskrivning utan AI (används med Ex-Human). */

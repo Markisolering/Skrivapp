@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import se.skrivapp.SkrivApp
 import se.skrivapp.ai.AiException
+import se.skrivapp.ai.ImageTag
+import se.skrivapp.ai.PromptBuilder
 import se.skrivapp.data.Chat
 import se.skrivapp.data.Media
 import se.skrivapp.data.MediaType
@@ -107,15 +109,39 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
         val sb = StringBuilder()
         val result = ai.reply(chat, speaker) { delta ->
             sb.append(delta)
-            updateMessage(msg.id, persist = false) { it.copy(text = sb.toString()) }
+            updateMessage(msg.id, persist = false) { it.copy(text = ImageTag.visible(sb.toString())) }
         }
+        // Karaktären kan be om en bild med "[BILD: …]" i sin replik.
+        val imagePrompt = ImageTag.prompt(result.text)
+        val replyText = ImageTag.strip(result.text)
         val finalText = when {
-            result.text.isNotBlank() -> result.text
+            replyText.isNotBlank() -> replyText
+            imagePrompt != null -> ""
             result.refused -> "(Svaret stoppades av modellens säkerhetsfilter.)"
             else -> "…"
         }
         updateMessage(msg.id) {
-            it.copy(text = finalText, pending = false, error = result.refused && result.text.isBlank(), origin = result.origin)
+            it.copy(
+                text = finalText,
+                pending = imagePrompt != null && finalText.isBlank(),
+                error = result.refused && result.text.isBlank(),
+                origin = result.origin,
+            )
+        }
+
+        if (imagePrompt != null) {
+            status.value = "${speaker.name} skickar en bild…"
+            try {
+                val gen = ai.generateImage(PromptBuilder.withAppearances(imagePrompt, speaker, current(), repo.characters.value))
+                updateMessage(msg.id) {
+                    it.copy(pending = false, media = Media(MediaType.IMAGE, gen.file.absolutePath, imagePrompt, gen.origin))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateMessage(msg.id) { it.copy(pending = false, text = it.text.ifBlank { "(Bilden kunde inte skapas.)" }) }
+                error.value = "${speaker.name} kunde inte skicka bilden: ${e.message}"
+            }
         }
 
         // Ex-Human kan svara med en bild.

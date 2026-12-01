@@ -126,7 +126,7 @@ fun UpdateDialog(onDismiss: () -> Unit, openSettings: () -> Unit) {
                         GlassTextButton(onClick = { context.startActivity(updater.permissionIntent()) }) { Text("Ge tillstånd") }
                     }
                 is UpdateState.Failed ->
-                    if (!updater.hasToken) GlassTextButton(onClick = { onDismiss(); openSettings() }) { Text("Inställningar") }
+                    if (!updater.hasToken && "token" in s.message) GlassTextButton(onClick = { onDismiss(); openSettings() }) { Text("Inställningar") }
                     else GlassTextButton(onClick = { check() }) { Text("Försök igen") }
                 UpdateState.UpToDate -> GlassTextButton(onClick = { check() }) { Text("Sök igen") }
                 else -> {}

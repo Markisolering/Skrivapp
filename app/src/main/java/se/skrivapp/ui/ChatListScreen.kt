@@ -57,7 +57,7 @@ fun ChatListScreen(
     val update by updater.available.collectAsState()
     // Sök tyst efter ny version en gång per appstart; en prick på kugghjulet visar om något finns.
     LaunchedEffect(Unit) {
-        if (updater.hasToken && !autoChecked) {
+        if (!autoChecked) {
             autoChecked = true
             runCatching { updater.check() }
         }

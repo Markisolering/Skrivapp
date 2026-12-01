@@ -19,6 +19,8 @@ Appen kan också generera bilder, videor och röster.
   Varje karaktär kan ha en egen röst.
 - Håll fingret på ett meddelande för att se **vilken AI som skrev texten, gjorde bilden/videon eller läste upp
   den** (leverantör och modell), och för att kopiera, redigera, radera eller generera ett nytt svar.
+- **Karaktärerna kan skicka bilder**: be om en bild i chatten ("skicka en bild på…"), så skriver
+  karaktären en bildbeskrivning som appen gör om till en riktig bild med din bildtjänst.
 - **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
   karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
   den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.
@@ -31,7 +33,7 @@ Under *Allmänt → Vem gör vad* väljer du vilken leverantör som sköter text
 | Flik | Används till |
 |---|---|
 | **Anthropic** | Text med Claude (officiell SDK). Standard: `claude-opus-5-5`, effort `low`. |
-| **OpenAI** | Text, bild (`gpt-image-1`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). |
+| **OpenAI** | Text, bild (`gpt-image-2.5-flare`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). Tryck **Hämta mina modeller** för att välja bland kontots modeller. Om en modell pensioneras byter appen automatiskt till en tillgänglig och sparar valet. |
 | **Egen AI** | "Ospecificerad AI": valfri tjänst med OpenAI-kompatibelt API (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, Ollama …). Egen bas-URL, nyckel och modeller för text, bild, röst och video. |
 | **Ex-Human** | Text via Ex-Humans karaktärs-API (`/chatbot/v3/response`). Karaktärens personlighet skickas som profil och chatten som historik. Svarar API:t med en bild visas den i chatten. **Spicy-läge (18+)** skickar med extra fält (standard `{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}`) – parametern är inte publikt dokumenterad och kan ändras i appen. |
 | ElevenLabs | Röst (väljs under Allmänt). |
@@ -64,20 +66,20 @@ Skärmbilder kan renderas utan telefon: `SCREENSHOTS=1 ./gradlew testDebugUnitTe
 
 ## Uppdatera appen
 
-1. Skapa en GitHub-token: github.com → Settings → Developer settings → **Fine-grained tokens**.
-   Välj bara repot *Skrivapp* och ge behörigheten **Contents: Read-only**.
-2. Klistra in den i appen under **Inställningar → Uppdateringar**.
-3. Gå till **Inställningar → Allmänt → Uppdateringar** och tryck **Uppdatera appen**. Appen söker
+1. Ingen token behövs eftersom repot är publikt. (Görs repot privat igen: skapa en Fine-grained token med
+   **Contents: Read-only** och klistra in den under **Inställningar → Uppdateringar**.)
+2. Gå till **Inställningar → Allmänt → Uppdateringar** och tryck **Uppdatera appen**. Appen söker
    också själv vid start och visar en röd prick på kugghjulet när en ny version finns.
-4. Tryck **Ladda ner** och sedan **Installera**. Första gången ber Android dig tillåta att
+3. Tryck **Ladda ner** och sedan **Installera**. Första gången ber Android dig tillåta att
    Skrivapp installerar appar. Dina chattar och karaktärer finns kvar efter uppdateringen.
 
 Så skapas nya versioner: när en PR slås ihop till huvudgrenen bygger GitHub Actions appen och
 publicerar den som en release (`build-N`). Appen jämför N med sin egen version.
 
 Alla byggen signeras med samma nyckel (`app/skrivapp.keystore`), annars kan Android inte
-installera en uppdatering ovanpå den gamla versionen. Nyckeln ligger i repot eftersom repot är
-privat. Om repot någon gång görs publikt bör nyckeln flyttas till GitHub Secrets.
+installera en uppdatering ovanpå den gamla versionen. Nyckeln ligger i repot. Eftersom repot nu är
+publikt kan vem som helst signera en APK med den; installera därför bara Skrivapp via appens egen
+uppdateringsknapp eller från repots Releases.
 
 ## Kodstruktur
 

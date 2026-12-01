@@ -38,7 +38,10 @@ data class ChatResult(
     val origin: se.skrivapp.data.Origin? = null,
 )
 
-class AiException(message: String) : Exception(message)
+open class AiException(message: String) : Exception(message)
+
+/** API:t säger att modellen inte finns (t.ex. för att den har pensionerats). */
+class ModelNotFoundException(val model: String, message: String) : AiException(message)
 
 /** Gemensamt gränssnitt för textmodeller. */
 interface ChatBackend {

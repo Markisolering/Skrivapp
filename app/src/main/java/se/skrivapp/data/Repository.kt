@@ -48,7 +48,10 @@ class Repository(private val root: File) {
     fun load() {
         _settings.value = runCatching {
             json.decodeFromString(AppSettings.serializer(), settingsFile.readText())
-        }.getOrDefault(AppSettings())
+        }.getOrDefault(AppSettings()).let { s ->
+            // Byt ut pensionerade modeller (t.ex. gpt-image-1) mot nya.
+            RETIRED_MODELS[s.imageModel]?.let { s.copy(imageModel = it) } ?: s
+        }
 
         val chars = runCatching {
             json.decodeFromString(ListSerializer(Character.serializer()), charactersFile.readText())
