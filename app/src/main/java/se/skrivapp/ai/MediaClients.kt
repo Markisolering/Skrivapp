@@ -1,0 +1,149 @@
+package se.skrivapp.ai
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.util.Base64
+
+private val json = Json { ignoreUnknownKeys = true }
+
+private fun Response.requireOk(what: String): Response {
+    if (!isSuccessful) {
+        val err = body?.string()?.take(500)
+        close()
+        throw AiException("$what misslyckades ($code): $err")
+    }
+    return this
+}
+
+/**
+ * Bild, röst och video via OpenAI:s API (eller annan tjänst med samma format).
+ */
+class OpenAiMediaClient(
+    private val http: OkHttpClient,
+    baseUrl: String,
+    private val apiKey: String,
+) {
+    private val base = baseUrl.trimEnd('/')
+
+    private fun req(path: String) = Request.Builder()
+        .url("$base$path")
+        .header("Authorization", "Bearer $apiKey")
+
+    /** Genererar en bild och returnerar bildens bytes (PNG/JPEG). */
+    suspend fun image(model: String, prompt: String, size: String): ByteArray = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("model", model)
+            put("prompt", prompt)
+            put("n", 1)
+            if (size.isNotBlank()) put("size", size)
+        }
+        val obj = http.newCall(
+            req("/images/generations")
+                .post(body.toString().toRequestBody(OpenAiCompatibleBackend.JSON_TYPE)).build()
+        ).execute().requireOk("Bildgenerering").use { json.parseToJsonElement(it.body!!.string()).jsonObject }
+
+        val first = obj["data"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?: throw AiException("Bild-API:t returnerade ingen bild.")
+        val b64 = first["b64_json"]?.jsonPrimitive?.contentOrNull
+        val url = first["url"]?.jsonPrimitive?.contentOrNull
+        when {
+            b64 != null -> Base64.getDecoder().decode(b64)
+            url != null -> http.newCall(Request.Builder().url(url).build()).execute()
+                .requireOk("Nedladdning av bild").use { it.body!!.bytes() }
+            else -> throw AiException("Bild-API:t returnerade varken b64_json eller url.")
+        }
+    }
+
+    /** Text till tal. Returnerar MP3. */
+    suspend fun speech(model: String, voice: String, text: String): ByteArray = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("model", model)
+            put("voice", voice)
+            put("input", text)
+            put("response_format", "mp3")
+        }
+        http.newCall(
+            req("/audio/speech").post(body.toString().toRequestBody(OpenAiCompatibleBackend.JSON_TYPE)).build()
+        ).execute().requireOk("Röstgenerering").use { it.body!!.bytes() }
+    }
+
+    /**
+     * Genererar en video (OpenAI Videos API, t.ex. Sora). Jobbet körs asynkront hos
+     * leverantören: vi startar det, frågar efter status och laddar ner MP4-filen.
+     */
+    suspend fun video(
+        model: String,
+        prompt: String,
+        seconds: String,
+        size: String,
+        onProgress: (Int) -> Unit,
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("model", model)
+            .addFormDataPart("prompt", prompt)
+            .apply {
+                if (seconds.isNotBlank()) addFormDataPart("seconds", seconds)
+                if (size.isNotBlank()) addFormDataPart("size", size)
+            }
+            .build()
+        var job: JsonObject = http.newCall(req("/videos").post(form).build()).execute()
+            .requireOk("Start av videogenerering").use { json.parseToJsonElement(it.body!!.string()).jsonObject }
+        val id = job["id"]?.jsonPrimitive?.contentOrNull
+            ?: throw AiException("Video-API:t returnerade inget id.")
+
+        val deadline = System.currentTimeMillis() + 30 * 60 * 1000L
+        while (true) {
+            val status = job["status"]?.jsonPrimitive?.contentOrNull
+            job["progress"]?.jsonPrimitive?.intOrNull?.let(onProgress)
+            when (status) {
+                "completed" -> break
+                "failed", "cancelled" -> {
+                    val msg = (job["error"] as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull
+                    throw AiException("Videogenereringen misslyckades: ${msg ?: status}")
+                }
+            }
+            if (System.currentTimeMillis() > deadline) throw AiException("Videogenereringen tog för lång tid.")
+            delay(5000)
+            job = http.newCall(req("/videos/$id").get().build()).execute()
+                .requireOk("Statuskontroll av video").use { json.parseToJsonElement(it.body!!.string()).jsonObject }
+        }
+        http.newCall(req("/videos/$id/content").get().build()).execute()
+            .requireOk("Nedladdning av video").use { it.body!!.bytes() }
+    }
+}
+
+/** Text till tal via ElevenLabs. Returnerar MP3. */
+class ElevenLabsClient(
+    private val http: OkHttpClient,
+    private val apiKey: String,
+) {
+    suspend fun speech(voiceId: String, model: String, text: String): ByteArray = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("text", text)
+            put("model_id", model)
+        }
+        http.newCall(
+            Request.Builder()
+                .url("https://api.elevenlabs.io/v1/text-to-speech/$voiceId")
+                .header("xi-api-key", apiKey)
+                .header("Accept", "audio/mpeg")
+                .post(body.toString().toRequestBody(OpenAiCompatibleBackend.JSON_TYPE))
+                .build()
+        ).execute().requireOk("ElevenLabs").use { it.body!!.bytes() }
+    }
+}

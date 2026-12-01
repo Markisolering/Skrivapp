@@ -1,0 +1,116 @@
+package se.skrivapp.data
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+fun newId(): String = UUID.randomUUID().toString()
+
+/** En AI-karaktär som kan delta i chattar. */
+@Serializable
+data class Character(
+    val id: String = newId(),
+    val name: String = "",
+    /** Personlighet, bakgrund och sätt att prata – blir karaktärens systemprompt. */
+    val persona: String = "",
+    /** Utseende – används när porträtt och bilder genereras. */
+    val appearance: String = "",
+    /** Röst: namn på OpenAI-röst (t.ex. "nova") eller ett ElevenLabs voice-id. */
+    val voice: String = "",
+    val avatarPath: String? = null,
+    val colorIndex: Int = 0,
+)
+
+@Serializable
+enum class Sender { USER, CHARACTER, SYSTEM }
+
+@Serializable
+enum class MediaType { IMAGE, VIDEO }
+
+@Serializable
+data class Media(
+    val type: MediaType,
+    val path: String,
+    val prompt: String = "",
+)
+
+@Serializable
+data class Message(
+    val id: String = newId(),
+    val sender: Sender,
+    /** Satt när avsändaren är en karaktär. */
+    val characterId: String? = null,
+    val text: String = "",
+    val media: Media? = null,
+    /** Inspelad/genererad uppläsning av meddelandet. */
+    val audioPath: String? = null,
+    val timestamp: Long = System.currentTimeMillis(),
+    val pending: Boolean = false,
+    val error: Boolean = false,
+)
+
+@Serializable
+data class Chat(
+    val id: String = newId(),
+    val title: String = "",
+    /** Bakgrund/scen som alla karaktärer får veta. */
+    val scenario: String = "",
+    /** Alla karaktärer som är med i chatten. */
+    val participantIds: List<String> = emptyList(),
+    /** De deltagare som just nu svarar (kan slås av/på i chatten). */
+    val activeIds: List<String> = participantIds,
+    /** Om aktiva karaktärer automatiskt ska svara när du skickar ett meddelande. */
+    val autoReply: Boolean = true,
+    /** Om karaktärernas svar automatiskt ska läsas upp. */
+    val autoSpeak: Boolean = false,
+    val messages: List<Message> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+object ChatProvider {
+    const val ANTHROPIC = "anthropic"
+    const val OPENAI = "openai"
+}
+
+object TtsProvider {
+    const val OPENAI = "openai"
+    const val ELEVENLABS = "elevenlabs"
+}
+
+@Serializable
+data class AppSettings(
+    /** Vad karaktärerna kallar dig. */
+    val userName: String = "Jag",
+
+    // --- Text/chatt ---
+    val chatProvider: String = ChatProvider.ANTHROPIC,
+    val anthropicApiKey: String = "",
+    val anthropicModel: String = "claude-opus-5-5",
+    /** low / medium / high / xhigh / max – tom = modellens standard. */
+    val anthropicEffort: String = "low",
+
+    // --- OpenAI-kompatibelt API (chatt, bild, röst, video) ---
+    val openAiBaseUrl: String = "https://api.openai.com/v1",
+    val openAiApiKey: String = "",
+    val openAiChatModel: String = "gpt-4.1-mini",
+    val imageModel: String = "gpt-image-1",
+    val imageSize: String = "1024x1024",
+    val videoModel: String = "sora-2",
+    val videoSeconds: String = "4",
+    val videoSize: String = "720x1280",
+
+    // --- Röst ---
+    val ttsProvider: String = TtsProvider.OPENAI,
+    val openAiTtsModel: String = "gpt-4o-mini-tts",
+    val elevenLabsApiKey: String = "",
+    val elevenLabsModel: String = "eleven_multilingual_v2",
+    /** Röst som används om karaktären saknar egen röst. */
+    val defaultVoice: String = "alloy",
+)
+
+val OPENAI_VOICES = listOf(
+    "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse",
+)
+
+val CLAUDE_MODELS = listOf(
+    "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2",
+)
