@@ -69,6 +69,12 @@ class ScreenshotTest {
 
     @Test fun chatList() { seedChat(); shot("1-chattlista") { ChatListScreen({}, {}, {}) } }
     @Test fun chat() { val id = seedChat(); shot("2-chatt") { ChatScreen(id, {}, {}) } }
+    @Test fun chatCollapsed() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
+        app.repo.saveSettings(app.repo.settings.value.copy(chatHeaderExpanded = false))
+        val id = seedChat()
+        shot("8-chatt-hopfalld") { ChatScreen(id, {}, {}) }
+    }
     @Test fun chatDark() { val id = seedChat(); shot("3-chatt-morkt", night = true) { ChatScreen(id, {}, {}) } }
     @Test fun settings() { shot("4-installningar") { SettingsScreen {} } }
     @Test fun characters() { shot("5-karaktarer") { CharactersScreen({}, {}) } }

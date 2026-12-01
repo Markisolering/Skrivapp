@@ -90,7 +90,7 @@ class AiService(private val repo: Repository) {
         val s = settings
         if (s.chatProvider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
         val (system, turns) = PromptBuilder.forCharacter(
-            chat, speaker, repo.characters.value, s.userName, canSendImages = canGenerateImages(s),
+            chat, speaker, repo.characters.value, s.userName, canSendImages = chat.allowImages && canGenerateImages(s),
         )
         val result = chatBackend(s, s.chatProvider).stream(system, turns, onDelta)
         return result.copy(
@@ -121,7 +121,7 @@ class AiService(private val repo: Repository) {
         // Id per chatt och karaktär så att Ex-Humans långtidsminne inte blandar ihop chattar.
         val bot = ExHumanProfile("${chat.id}:${speaker.id}", speaker.name, description, speaker.appearance)
         val user = ExHumanProfile("${chat.id}:user", s.userName, "")
-        val reply = client.respond(bot, user, context, exHumanOptions(s))
+        val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages))
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
         val image = reply.imageBytes?.let { bytes ->

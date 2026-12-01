@@ -91,6 +91,8 @@ data class Chat(
     val autoReply: Boolean = true,
     /** Om karaktärernas svar automatiskt ska läsas upp. */
     val autoSpeak: Boolean = false,
+    /** Om karaktärerna får skicka bilder i den här chatten. */
+    val allowImages: Boolean = true,
     val messages: List<Message> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -168,6 +170,10 @@ data class AppSettings(
     // --- Uppdateringar ---
     /** GitHub-token med läsrätt till repot (behövs eftersom repot är privat). */
     val githubToken: String = "",
+
+    // --- Utseende ---
+    /** Om deltagarraden under chattrubriken är utfälld. */
+    val chatHeaderExpanded: Boolean = true,
 )
 
 const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"

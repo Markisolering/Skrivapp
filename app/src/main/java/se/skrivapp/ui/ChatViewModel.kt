@@ -272,6 +272,12 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
 
     fun setAutoReply(on: Boolean) = repo.updateChat(chatId) { it.copy(autoReply = on) }
     fun setAutoSpeak(on: Boolean) = repo.updateChat(chatId) { it.copy(autoSpeak = on) }
+    fun setAllowImages(on: Boolean) = repo.updateChat(chatId) { it.copy(allowImages = on) }
+
+    val headerExpanded = repo.settings.map { it.chatHeaderExpanded }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.chatHeaderExpanded)
+
+    fun toggleHeader() = repo.saveSettings(repo.settings.value.let { it.copy(chatHeaderExpanded = !it.chatHeaderExpanded) })
     fun setScene(title: String, scenario: String) =
         repo.updateChat(chatId) { it.copy(title = title, scenario = scenario) }
 
