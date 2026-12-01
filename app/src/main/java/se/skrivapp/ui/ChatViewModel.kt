@@ -114,13 +114,15 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
             result.refused -> "(Svaret stoppades av modellens säkerhetsfilter.)"
             else -> "…"
         }
-        updateMessage(msg.id) { it.copy(text = finalText, pending = false, error = result.refused && result.text.isBlank()) }
+        updateMessage(msg.id) {
+            it.copy(text = finalText, pending = false, error = result.refused && result.text.isBlank(), origin = result.origin)
+        }
 
         // Ex-Human kan svara med en bild.
         result.imageUrl?.let { url ->
             status.value = "${speaker.name} skickar en bild…"
             runCatching { ai.downloadImage(url) }.onSuccess { file ->
-                updateMessage(msg.id) { it.copy(media = Media(MediaType.IMAGE, file.absolutePath, "")) }
+                updateMessage(msg.id) { it.copy(media = Media(MediaType.IMAGE, file.absolutePath, "", result.origin)) }
             }
         }
 
@@ -146,7 +148,7 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
     }
 
     fun editMessage(messageId: String, text: String) {
-        updateMessage(messageId) { it.copy(text = text) }
+        updateMessage(messageId) { it.copy(text = text, edited = true, audioPath = null) }
     }
 
     fun stop() {
@@ -172,9 +174,9 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
         val m = current()?.messages?.firstOrNull { it.id == messageId } ?: return
         if (m.text.isBlank()) return
         val path = m.audioPath?.takeIf { java.io.File(it).exists() } ?: run {
-            val file = ai.speak(repo.character(m.characterId), stripActions(m.text))
-            updateMessage(messageId) { it.copy(audioPath = file.absolutePath) }
-            file.absolutePath
+            val gen = ai.speak(repo.character(m.characterId), stripActions(m.text))
+            updateMessage(messageId) { it.copy(audioPath = gen.file.absolutePath, audioOrigin = gen.origin) }
+            gen.file.absolutePath
         }
         playingMessageId.value = messageId
         if (waitForEnd) {
@@ -205,7 +207,7 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
             status.value = "Beskriver scenen…"
             ai.scenePrompt(chat, forVideo = type == MediaType.VIDEO)
         }
-        val file = when (type) {
+        val gen = when (type) {
             MediaType.IMAGE -> {
                 status.value = "Genererar bild…"
                 ai.generateImage(finalPrompt)
@@ -219,7 +221,7 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
             Message(
                 sender = if (senderId == null) Sender.USER else Sender.CHARACTER,
                 characterId = senderId,
-                media = Media(type, file.absolutePath, finalPrompt),
+                media = Media(type, gen.file.absolutePath, finalPrompt, gen.origin),
             )
         )
     }

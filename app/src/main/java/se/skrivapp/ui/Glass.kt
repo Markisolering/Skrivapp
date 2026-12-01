@@ -227,9 +227,11 @@ fun GlassScaffold(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    // Mät före insets: höjden ska inkludera tangentbord och navigeringsfält,
+                    // annars hamnar sista meddelandet bakom inmatningsfältet.
+                    .onSizeChanged { bottomH = it.height }
                     .imePadding()
                     .navigationBarsPadding()
-                    .onSizeChanged { bottomH = it.height }
             ) {
                 bottomBar?.invoke()
             }
@@ -238,7 +240,6 @@ fun GlassScaffold(
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
                         .padding(end = 20.dp, bottom = 20.dp + with(density) { bottomH.toDp() }),
                     content = floating,
                 )
@@ -249,7 +250,6 @@ fun GlassScaffold(
                     snackbar,
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
                         .padding(bottom = with(density) { bottomH.toDp() } + 8.dp),
                 )
             }
@@ -308,7 +308,10 @@ fun GlassButton(
     val base = if (prominent) {
         Modifier
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(g.accent.copy(alpha = 0.92f), g.accent)))
+            .background(
+                if (enabled) Brush.verticalGradient(listOf(g.accent.copy(alpha = 0.92f), g.accent))
+                else SolidColor(g.accent.copy(alpha = 0.30f))
+            )
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.05f))), shape)
     } else {
         Modifier.glass(g, shape)
@@ -324,8 +327,8 @@ fun GlassButton(
         horizontalArrangement = Arrangement.Center,
     ) {
         val color = when {
+            prominent -> Color.White.copy(alpha = if (enabled) 1f else 0.85f)
             !enabled -> g.secondaryText.copy(alpha = 0.6f)
-            prominent -> Color.White
             else -> g.accent
         }
         if (icon != null) {

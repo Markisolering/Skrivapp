@@ -60,7 +60,7 @@ class ScreenshotTest {
                 Message(sender = Sender.CHARACTER, characterId = a.id, text = "*rättar till glasögonen* Sorterat deckare i fyra timmar. Bästa dagen på länge."),
                 Message(sender = Sender.CHARACTER, characterId = v.id, text = "Hah! Jag har brottats med en storm utanför Gotland, landkrabba. Fyra timmar med böcker är ingenting."),
                 Message(sender = Sender.USER, text = "Viktor, berätta mer om stormen!"),
-                Message(sender = Sender.CHARACTER, characterId = v.id, text = "", pending = true),
+                Message(sender = Sender.CHARACTER, characterId = a.id, text = "Innan han drar igång: vågorna var säkert två meter, inte tio. Annars kan jag rekommendera avsnittet för sociala koder och etikett. Hylla fyra, andra raden."),
             ),
         )
         app.repo.createChat(chat)
@@ -72,6 +72,13 @@ class ScreenshotTest {
     @Test fun chatDark() { val id = seedChat(); shot("3-chatt-morkt", night = true) { ChatScreen(id, {}, {}) } }
     @Test fun settings() { shot("4-installningar") { SettingsScreen {} } }
     @Test fun characters() { shot("5-karaktarer") { CharactersScreen({}, {}) } }
+    @Test fun studio() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
+        app.studio.jobs.value = listOf(se.skrivapp.studio.StudioJob(type = se.skrivapp.data.MediaType.VIDEO,
+            prompt = "A sea captain in a storm off Gotland, cinematic", status = "Genererar video… 40 %"))
+        shot("7-studio") { StudioScreen {} }
+    }
+
     @Test fun characterEdit() {
         val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
         val id = app.repo.characters.value[0].id

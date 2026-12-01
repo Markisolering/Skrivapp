@@ -37,6 +37,10 @@ class Repository(private val root: File) {
     private val _chats = MutableStateFlow<List<Chat>>(emptyList())
     val chats: StateFlow<List<Chat>> = _chats
 
+    private val studioFile get() = File(root, "studio.json")
+    private val _studio = MutableStateFlow<List<StudioItem>>(emptyList())
+    val studio: StateFlow<List<StudioItem>> = _studio
+
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings
 
@@ -50,6 +54,10 @@ class Repository(private val root: File) {
             json.decodeFromString(ListSerializer(Character.serializer()), charactersFile.readText())
         }.getOrNull()
         _characters.value = chars ?: defaultCharacters().also { saveCharacters(it) }
+
+        _studio.value = runCatching {
+            json.decodeFromString(ListSerializer(StudioItem.serializer()), studioFile.readText())
+        }.getOrDefault(emptyList())
 
         _chats.value = chatsDir.listFiles { f -> f.extension == "json" }.orEmpty()
             .mapNotNull { f ->
@@ -91,6 +99,24 @@ class Repository(private val root: File) {
 
     private fun saveCharacters(list: List<Character>) {
         write(charactersFile, json.encodeToString(ListSerializer(Character.serializer()), list))
+    }
+
+    // ---------- Studio ----------
+
+    fun addStudioItem(item: StudioItem) {
+        _studio.update { listOf(item) + it }
+        saveStudio()
+    }
+
+    fun deleteStudioItem(id: String) {
+        val item = _studio.value.firstOrNull { it.id == id }
+        _studio.update { list -> list.filterNot { it.id == id } }
+        saveStudio()
+        item?.let { scope.launch { File(it.media.path).delete() } }
+    }
+
+    private fun saveStudio() {
+        write(studioFile, json.encodeToString(ListSerializer(StudioItem.serializer()), _studio.value))
     }
 
     // ---------- Chattar ----------

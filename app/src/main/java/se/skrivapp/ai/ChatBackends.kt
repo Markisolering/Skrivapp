@@ -29,7 +29,14 @@ enum class Role { USER, ASSISTANT }
 
 data class Turn(val role: Role, val text: String)
 
-data class ChatResult(val text: String, val refused: Boolean = false, val imageUrl: String? = null)
+data class ChatResult(
+    val text: String,
+    val refused: Boolean = false,
+    val imageUrl: String? = null,
+    /** Modellen som faktiskt svarade (kan skilja sig vid fallback). */
+    val model: String? = null,
+    val origin: se.skrivapp.data.Origin? = null,
+)
 
 class AiException(message: String) : Exception(message)
 
@@ -57,12 +64,14 @@ class AnthropicBackend(
         val params = buildParams(system, turns)
         val sb = StringBuilder()
         var refused = false
+        var servedBy: String? = null
         val ctx = currentCoroutineContext()
         client.beta().messages().createStreaming(params).use { response ->
             val iterator = response.stream().iterator()
             while (iterator.hasNext()) {
                 ctx.ensureActive()
                 val event = iterator.next()
+                event.messageStart().ifPresent { ms -> servedBy = ms.message().model().asString() }
                 event.contentBlockDelta().ifPresent { d ->
                     d.delta().text().ifPresent { t ->
                         sb.append(t.text())
@@ -76,7 +85,7 @@ class AnthropicBackend(
                 }
             }
         }
-        ChatResult(sb.toString(), refused)
+        ChatResult(sb.toString(), refused, model = servedBy ?: model)
     }
 
     fun buildParams(system: String, turns: List<Turn>): MessageCreateParams {
@@ -166,6 +175,7 @@ class OpenAiCompatibleBackend(
             .build()
 
         val sb = StringBuilder()
+        var servedBy: String? = null
         val ctx = coroutineContext
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
@@ -179,6 +189,7 @@ class OpenAiCompatibleBackend(
                 val data = line.removePrefix("data:").trim()
                 if (data == "[DONE]") break
                 val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
+                obj["model"]?.jsonPrimitive?.contentOrNull?.let { servedBy = it }
                 val delta = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject
                     ?.get("delta") as? JsonObject
                 val piece = delta?.get("content")?.jsonPrimitive?.contentOrNull
@@ -188,7 +199,7 @@ class OpenAiCompatibleBackend(
                 }
             }
         }
-        ChatResult(sb.toString())
+        ChatResult(sb.toString(), model = servedBy ?: model)
     }
 
     companion object {

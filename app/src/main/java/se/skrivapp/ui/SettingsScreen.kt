@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import se.skrivapp.BuildConfig
 import se.skrivapp.data.AppSettings
 import se.skrivapp.data.CLAUDE_MODELS
+import se.skrivapp.data.DEFAULT_SPICY_JSON
 import se.skrivapp.data.OPENAI_VOICES
 import se.skrivapp.data.Provider
 import se.skrivapp.ui.theme.Glass
@@ -222,6 +223,42 @@ private fun ExHumanTab(s: AppSettings, set: (AppSettings) -> Unit) {
         GlassToggleRow(
             "Tillåt bilder i svaren", s.exHumanImages, { set(s.copy(exHumanImages = it)) },
             help = "Karaktärerna kan skicka bilder när API:t returnerar det.",
+        )
+    }
+
+    var confirmAge by remember { mutableStateOf(false) }
+    GlassSection(
+        "Spicy-läge",
+        footer = "Ex-Humans parameter för vuxeninnehåll är inte publikt dokumenterad. Fälten nedan slås ihop med " +
+            "varje anrop när spicy-läget är på – ändra dem om din Ex-Human-dokumentation anger något annat. " +
+            "Vad som faktiskt tillåts styrs av Ex-Human och ditt konto.",
+    ) {
+        GlassToggleRow(
+            "Spicy-läge (18+)", s.exHumanSpicy,
+            { on -> if (on) confirmAge = true else set(s.copy(exHumanSpicy = false)) },
+            help = "Ber Ex-Human tillåta vuxet innehåll i text och bilder.",
+        )
+        if (s.exHumanSpicy) {
+            GlassTextField(
+                value = s.exHumanSpicyJson, onValueChange = { set(s.copy(exHumanSpicyJson = it)) },
+                label = "Fält som skickas med (JSON)", singleLine = false, minLines = 2, maxLines = 6,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            if (s.exHumanSpicyJson != DEFAULT_SPICY_JSON) {
+                GlassTextButton(onClick = { set(s.copy(exHumanSpicyJson = DEFAULT_SPICY_JSON)) }) { Text("Återställ standard") }
+            }
+        }
+    }
+
+    if (confirmAge) {
+        GlassAlertDialog(
+            onDismissRequest = { confirmAge = false },
+            title = { Text("Är du över 18 år?") },
+            text = { Text("Spicy-läget kan ge innehåll som bara passar vuxna. Slå bara på det om du är 18 år eller äldre.") },
+            confirmButton = {
+                GlassTextButton(onClick = { set(s.copy(exHumanSpicy = true)); confirmAge = false }) { Text("Jag är över 18") }
+            },
+            dismissButton = { GlassTextButton(onClick = { confirmAge = false }) { Text("Avbryt") } },
         )
     }
 }

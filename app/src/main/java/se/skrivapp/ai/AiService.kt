@@ -9,6 +9,7 @@ import se.skrivapp.data.Character
 import se.skrivapp.data.Chat
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
+import se.skrivapp.data.Origin
 import se.skrivapp.data.Provider
 import se.skrivapp.data.Repository
 import se.skrivapp.data.Sender
@@ -28,6 +29,33 @@ class AiService(private val repo: Repository) {
         .build()
 
     private val settings: AppSettings get() = repo.settings.value
+
+    /** Visningsnamn för en leverantör. */
+    fun providerName(provider: String, s: AppSettings = settings): String = when (provider) {
+        Provider.ANTHROPIC -> "Anthropic"
+        Provider.OPENAI -> "OpenAI"
+        Provider.CUSTOM -> s.customName.ifBlank { "Egen AI" }
+        Provider.EXHUMAN -> "Ex-Human"
+        Provider.ELEVENLABS -> "ElevenLabs"
+        else -> provider
+    }
+
+    private fun configuredChatModel(s: AppSettings) = when (s.chatProvider) {
+        Provider.OPENAI -> s.openAiChatModel
+        Provider.CUSTOM -> s.customChatModel
+        Provider.EXHUMAN -> ""
+        else -> s.anthropicModel
+    }
+
+    /** Vilken leverantör och modell som används för bild eller video just nu. */
+    fun mediaTarget(type: MediaType): Origin {
+        val s = settings
+        return if (type == MediaType.IMAGE) {
+            Origin(providerName(s.imageProvider, s), if (s.imageProvider == Provider.CUSTOM) s.customImageModel else s.imageModel)
+        } else {
+            Origin(providerName(s.videoProvider, s), if (s.videoProvider == Provider.CUSTOM) s.customVideoModel else s.videoModel)
+        }
+    }
 
     // ------------------------------------------------------------------ text
 
@@ -55,7 +83,10 @@ class AiService(private val repo: Repository) {
         if (s.chatProvider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
         val (system, turns) = PromptBuilder.forCharacter(chat, speaker, repo.characters.value, s.userName)
         val result = chatBackend(s, s.chatProvider).stream(system, turns, onDelta)
-        return result.copy(text = PromptBuilder.cleanReply(result.text, speaker.name))
+        return result.copy(
+            text = PromptBuilder.cleanReply(result.text, speaker.name),
+            origin = Origin(providerName(s.chatProvider, s), result.model ?: configuredChatModel(s)),
+        )
     }
 
     private suspend fun exHumanReply(
@@ -64,11 +95,15 @@ class AiService(private val repo: Repository) {
         require(s.exHumanApiKey.isNotBlank(), "Ange din Ex-Human-nyckel under Inställningar → Ex-Human.")
         val all = repo.characters.value
         val (description, context) = PromptBuilder.forExHuman(chat, speaker, all, s.userName)
+        val extra = if (s.exHumanSpicy) ExHumanClient.parseExtra(s.exHumanSpicyJson) else null
         val reply = ExHumanClient(http, s.exHumanBaseUrl, s.exHumanApiKey)
-            .respond(speaker.name, description, s.userName, context)
+            .respond(speaker.name, description, s.userName, context, extra)
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
-        return ChatResult(text, imageUrl = reply.imageUrl?.takeIf { s.exHumanImages })
+        return ChatResult(
+            text, imageUrl = reply.imageUrl?.takeIf { s.exHumanImages },
+            origin = Origin("Ex-Human", "chatbot/v3", if (s.exHumanSpicy) "spicy-läge" else ""),
+        )
     }
 
     /** Ber textmodellen skriva en bild-/videoprompt som beskriver den aktuella scenen. */
@@ -104,35 +139,39 @@ class AiService(private val repo: Repository) {
         return m
     }
 
-    suspend fun generateImage(prompt: String): File {
+    suspend fun generateImage(prompt: String): Generated {
         val s = settings
-        val bytes = media(s, s.imageProvider, "Bilder")
-            .image(model(s.imageProvider, s.imageModel, s.customImageModel, "bilder"), prompt, s.imageSize)
-        return repo.newMediaFile("png").apply { writeBytes(bytes) }
+        val model = model(s.imageProvider, s.imageModel, s.customImageModel, "bilder")
+        val bytes = media(s, s.imageProvider, "Bilder").image(model, prompt, s.imageSize)
+        val file = repo.newMediaFile("png").apply { writeBytes(bytes) }
+        return Generated(file, Origin(providerName(s.imageProvider, s), model, s.imageSize))
     }
 
-    suspend fun generateVideo(prompt: String, onProgress: (Int) -> Unit): File {
+    suspend fun generateVideo(prompt: String, onProgress: (Int) -> Unit): Generated {
         val s = settings
-        val bytes = media(s, s.videoProvider, "Video").video(
-            model(s.videoProvider, s.videoModel, s.customVideoModel, "video"),
-            prompt, s.videoSeconds, s.videoSize, onProgress,
-        )
-        return repo.newMediaFile("mp4").apply { writeBytes(bytes) }
+        val model = model(s.videoProvider, s.videoModel, s.customVideoModel, "video")
+        val bytes = media(s, s.videoProvider, "Video").video(model, prompt, s.videoSeconds, s.videoSize, onProgress)
+        val file = repo.newMediaFile("mp4").apply { writeBytes(bytes) }
+        return Generated(file, Origin(providerName(s.videoProvider, s), model, "${s.videoSeconds} s · ${s.videoSize}"))
     }
 
-    suspend fun speak(character: Character?, text: String): File {
+    suspend fun speak(character: Character?, text: String): Generated {
         val s = settings
         val voice = character?.voice?.takeIf { it.isNotBlank() } ?: s.defaultVoice
+        val model: String
         val bytes = when (s.ttsProvider) {
             Provider.ELEVENLABS -> {
                 require(s.elevenLabsApiKey.isNotBlank(), "Ange din ElevenLabs-nyckel under Inställningar.")
-                ElevenLabsClient(http, s.elevenLabsApiKey).speech(voice, s.elevenLabsModel, text)
+                model = s.elevenLabsModel
+                ElevenLabsClient(http, s.elevenLabsApiKey).speech(voice, model, text)
             }
-            else -> media(s, s.ttsProvider, "Röst").speech(
-                model(s.ttsProvider, s.openAiTtsModel, s.customTtsModel, "röst"), voice, text,
-            )
+            else -> {
+                model = model(s.ttsProvider, s.openAiTtsModel, s.customTtsModel, "röst")
+                media(s, s.ttsProvider, "Röst").speech(model, voice, text)
+            }
         }
-        return repo.newMediaFile("mp3").apply { writeBytes(bytes) }
+        val file = repo.newMediaFile("mp3").apply { writeBytes(bytes) }
+        return Generated(file, Origin(providerName(s.ttsProvider, s), model, "röst: $voice"))
     }
 
     /** Laddar ner en bild (t.ex. från ett Ex-Human-svar) till appens mediemapp. */
@@ -148,6 +187,9 @@ class AiService(private val repo: Repository) {
         if (!ok) throw AiException(message)
     }
 }
+
+/** En genererad fil och vilken AI som skapade den. */
+data class Generated(val file: File, val origin: Origin)
 
 /** Bygger prompter så att varje karaktär ser gruppchatten ur sitt eget perspektiv. */
 object PromptBuilder {

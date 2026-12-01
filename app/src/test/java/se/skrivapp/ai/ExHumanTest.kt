@@ -55,4 +55,23 @@ class ExHumanTest {
         val solo = chat.copy(participantIds = listOf("a"), messages = chat.messages.take(1))
         assertEquals("Hej", PromptBuilder.forExHuman(solo, a, listOf(a), "Kalle").second[0].message)
     }
+
+    @Test
+    fun spicyFieldsMergeIntoRequest() {
+        val base = kotlinx.serialization.json.buildJsonObject {
+            put("bot_profile", kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive("Mia")) })
+            put("chat_settings", kotlinx.serialization.json.buildJsonObject { put("x", kotlinx.serialization.json.JsonPrimitive(1)) })
+        }
+        val extra = ExHumanClient.parseExtra(se.skrivapp.data.DEFAULT_SPICY_JSON)!!
+        val merged = ExHumanClient.merge(base, extra).toString()
+        assertTrue(merged, merged.contains("\"name\":\"Mia\""))
+        assertTrue(merged, merged.contains("\"x\":1"))
+        assertTrue(merged, merged.contains("\"chat_settings\":{\"x\":1,\"allow_nsfw\":true}"))
+        assertNull(ExHumanClient.parseExtra(" "))
+    }
+
+    @Test(expected = AiException::class)
+    fun invalidSpicyJsonGivesClearError() {
+        ExHumanClient.parseExtra("{inte json")
+    }
 }
