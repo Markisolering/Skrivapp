@@ -92,6 +92,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     val error by vm.error.collectAsState()
     val playing by vm.playingMessageId.collectAsState()
     val headerExpanded by vm.headerExpanded.collectAsState()
+    val textAi by vm.textAi.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -120,7 +121,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
 
     GlassScaffold(
         title = c.title.ifBlank { "Chatt" },
-        subtitle = status ?: participants.joinToString(", ") { it.name },
+        subtitle = status ?: (participants.joinToString(", ") { it.name } + " · " + textAi),
         onBack = back,
         actions = {
             Box {

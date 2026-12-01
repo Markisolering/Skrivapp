@@ -61,12 +61,14 @@ fun SettingsScreen(back: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showUpdate by remember { mutableStateOf(false) }
     val update by application.updater.available.collectAsState()
-    val save = { repo.saveSettings(s); back() }
+    // Varje ändring sparas direkt – oavsett om man lämnar med "Klar", pilen eller telefonens bakåtknapp.
+    val set: (AppSettings) -> Unit = { s = it; repo.saveSettings(it) }
 
     GlassScaffold(
         title = "Inställningar",
         onBack = back,
-        actions = { GlassButton("Spara", onClick = save, prominent = true) },
+        subtitle = "Ändringar sparas direkt",
+        actions = { GlassButton("Klar", onClick = back, prominent = true) },
     ) { padding ->
         Column(
             Modifier
@@ -78,11 +80,11 @@ fun SettingsScreen(back: () -> Unit) {
             GlassTabs(TABS, tab, { tab = it })
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 when (tab) {
-                    0 -> GeneralTab(s, { s = it }, hasUpdate = update != null) { repo.saveSettings(s); showUpdate = true }
-                    1 -> OpenAiTab(s) { s = it }
-                    2 -> AnthropicTab(s) { s = it }
-                    3 -> CustomTab(s) { s = it }
-                    4 -> ExHumanTab(s) { s = it }
+                    0 -> GeneralTab(s, set, hasUpdate = update != null) { showUpdate = true }
+                    1 -> OpenAiTab(s, set)
+                    2 -> AnthropicTab(s, set)
+                    3 -> CustomTab(s, set)
+                    4 -> ExHumanTab(s, set)
                 }
                 Text(
                     "Nycklarna sparas bara lokalt i appen och skickas endast till respektive leverantör.",

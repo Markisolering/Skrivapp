@@ -15,7 +15,7 @@ import java.io.File
  * Tunn koppling mellan chattskärmen och [se.skrivapp.chat.ChatEngine]. Själva arbetet
  * körs i appen, så det fortsätter även om man lämnar chatten eller appen.
  */
-class ChatViewModel(app: SkrivApp, private val chatId: String) : ViewModel() {
+class ChatViewModel(private val app: SkrivApp, private val chatId: String) : ViewModel() {
 
     private val repo = app.repo
     private val engine = app.engine
@@ -70,6 +70,10 @@ class ChatViewModel(app: SkrivApp, private val chatId: String) : ViewModel() {
     fun setAutoReply(on: Boolean) = repo.updateChat(chatId) { it.copy(autoReply = on) }
     fun setAutoSpeak(on: Boolean) = repo.updateChat(chatId) { it.copy(autoSpeak = on) }
     fun setAllowImages(on: Boolean) = repo.updateChat(chatId) { it.copy(allowImages = on) }
+
+    /** Vilken AI som skriver karaktärernas repliker just nu (visas i rubriken). */
+    val textAi: StateFlow<String> = repo.settings.map { app.ai.providerName(it.chatProvider, it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, app.ai.providerName(repo.settings.value.chatProvider))
 
     val headerExpanded = repo.settings.map { it.chatHeaderExpanded }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.chatHeaderExpanded)
