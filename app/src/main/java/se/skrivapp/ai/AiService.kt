@@ -39,6 +39,7 @@ class AiService(private val repo: Repository) {
         Provider.OPENAI -> "OpenAI"
         Provider.CUSTOM -> s.customName.ifBlank { "Egen AI" }
         Provider.EXHUMAN -> "Ex-Human"
+        Provider.GROK -> "Grok"
         Provider.ELEVENLABS -> "ElevenLabs"
         else -> provider
     }
@@ -49,6 +50,7 @@ class AiService(private val repo: Repository) {
     private fun configuredChatModel(s: AppSettings, provider: String = s.chatProvider) = when (provider) {
         Provider.OPENAI -> s.openAiChatModel
         Provider.CUSTOM -> s.customChatModel
+        Provider.GROK -> s.grokChatModel
         Provider.EXHUMAN -> ""
         else -> s.anthropicModel
     }
@@ -59,12 +61,14 @@ class AiService(private val repo: Repository) {
         return if (type == MediaType.IMAGE) {
             Origin(providerName(s.imageProvider, s), when (s.imageProvider) {
                 Provider.CUSTOM -> s.customImageModel
+                Provider.GROK -> s.grokImageModel
                 Provider.EXHUMAN -> s.exHumanImageModel
                 else -> s.imageModel
             })
         } else {
             Origin(providerName(s.videoProvider, s), when (s.videoProvider) {
                 Provider.CUSTOM -> s.customVideoModel
+                Provider.GROK -> s.grokVideoModel
                 Provider.EXHUMAN -> s.exHumanAnimationModel
                 else -> s.videoModel
             })
@@ -85,6 +89,10 @@ class AiService(private val repo: Repository) {
                 "Ange bas-URL och chattmodell under Inställningar → ${s.customName}.")
             OpenAiCompatibleBackend(http, s.customBaseUrl, s.customApiKey, s.customChatModel)
         }
+        Provider.GROK -> {
+            require(s.grokApiKey.isNotBlank(), "Ange din Grok-nyckel (xAI) under Inställningar → Grok.")
+            OpenAiCompatibleBackend(http, s.grokBaseUrl, s.grokApiKey, s.grokChatModel)
+        }
         else -> {
             require(s.anthropicApiKey.isNotBlank(), "Ange din Anthropic-nyckel under Inställningar → Anthropic.")
             AnthropicBackend(AnthropicBackend.client(s.anthropicApiKey), s.anthropicModel, s.anthropicEffort)
@@ -103,11 +111,25 @@ class AiService(private val repo: Repository) {
             canSendImages = chat.allowImages && canGenerateImages(s),
             interaction = s.characterInteraction,
         )
-        val result = chatBackend(s, provider).stream(system, turns, onDelta)
+        val result = try {
+            chatBackend(s, provider).stream(system, turns, onDelta)
+        } catch (e: ModelNotFoundException) {
+            // Grok byter modellnamn ofta: välj en tillgänglig chattmodell, spara den och försök igen.
+            if (provider != Provider.GROK) throw e
+            val replacement = ModelPicker.pick(ModelPicker.Kind.CHAT, availableModels(Provider.GROK, s), exclude = e.model)
+                ?: throw AiException("${e.message} Välj en annan modell under Inställningar → Grok.")
+            repo.saveSettings(settings.copy(grokChatModel = replacement))
+            chatBackend(settings, provider).stream(system, turns, onDelta)
+        }
         return result.copy(
             text = PromptBuilder.cleanReply(result.text, speaker.name),
             origin = Origin(providerName(provider, s), result.model ?: configuredChatModel(s, provider)),
         )
+    }
+
+    private fun grok(s: AppSettings): GrokClient {
+        require(s.grokApiKey.isNotBlank(), "Ange din Grok-nyckel (xAI) under Inställningar → Grok.")
+        return GrokClient(http, s.grokBaseUrl, s.grokApiKey)
     }
 
     private fun exHuman(s: AppSettings): ExHumanClient {
@@ -209,7 +231,11 @@ class AiService(private val repo: Repository) {
         block(model) to model
     } catch (e: ModelNotFoundException) {
         val s = settings
-        val (base, key) = if (provider == Provider.CUSTOM) s.customBaseUrl to s.customApiKey else s.openAiBaseUrl to s.openAiApiKey
+        val (base, key) = when (provider) {
+            Provider.CUSTOM -> s.customBaseUrl to s.customApiKey
+            Provider.GROK -> s.grokBaseUrl to s.grokApiKey
+            else -> s.openAiBaseUrl to s.openAiApiKey
+        }
         val available = runCatching { listModels(http, base, key) }.getOrDefault(emptyList())
         val replacement = ModelPicker.pick(kind, available, exclude = model)
             ?: throw AiException("${e.message} Välj en annan modell under Inställningar.")
@@ -234,6 +260,15 @@ class AiService(private val repo: Repository) {
             val file = repo.newMediaFile("jpg").apply { writeBytes(bytes) }
             val model = if (face != null) s.exHumanImageModel else "avatar"
             return Generated(file, Origin("Ex-Human", model, listOf(spicy, if (face != null) "med förlaga" else "").filter { it.isNotBlank() }.joinToString(", ")))
+        }
+        if (s.imageProvider == Provider.GROK) {
+            val client = grok(s)
+            // Grok tar inga förlagor här – beskrivningen (med utseende) skickas som text.
+            val (bytes, model) = withModelFallback(
+                Provider.GROK, ModelPicker.Kind.IMAGE, s.grokImageModel, { st, m -> st.copy(grokImageModel = m) },
+            ) { m -> client.image(m, prompt) }
+            val file = repo.newMediaFile("jpg").apply { writeBytes(bytes) }
+            return Generated(file, Origin("Grok", model))
         }
         val configured = model(s.imageProvider, s.imageModel, s.customImageModel, "bilder")
         val client = media(s, s.imageProvider, "Bilder")
@@ -330,6 +365,14 @@ class AiService(private val repo: Repository) {
             val file = repo.newMediaFile("mp4").apply { writeBytes(bytes) }
             return Generated(file, Origin("Ex-Human", s.exHumanAnimationModel, "${if (seconds >= 10) 10 else 5} s"))
         }
+        if (s.videoProvider == Provider.GROK) {
+            val client = grok(s)
+            val (bytes, model) = withModelFallback(
+                Provider.GROK, ModelPicker.Kind.VIDEO, s.grokVideoModel, { st, m -> st.copy(grokVideoModel = m) },
+            ) { m -> client.video(m, prompt, onProgress) }
+            val file = repo.newMediaFile("mp4").apply { writeBytes(bytes) }
+            return Generated(file, Origin("Grok", model))
+        }
         val configured = model(s.videoProvider, s.videoModel, s.customVideoModel, "video")
         val client = media(s, s.videoProvider, "Video")
         val (bytes, model) = withModelFallback(
@@ -344,12 +387,14 @@ class AiService(private val repo: Repository) {
     fun canGenerateImages(s: AppSettings = settings): Boolean = when (s.imageProvider) {
         Provider.CUSTOM -> s.customBaseUrl.isNotBlank() && s.customImageModel.isNotBlank()
         Provider.EXHUMAN -> s.exHumanApiKey.isNotBlank()
+        Provider.GROK -> s.grokApiKey.isNotBlank()
         else -> s.openAiApiKey.isNotBlank()
     }
 
     /** Modeller som en leverantör erbjuder (för väljaren i Inställningar). */
     suspend fun availableModels(provider: String, s: AppSettings = settings): List<String> = when (provider) {
         Provider.CUSTOM -> listModels(http, s.customBaseUrl, s.customApiKey)
+        Provider.GROK -> listModels(http, s.grokBaseUrl, s.grokApiKey)
         else -> listModels(http, s.openAiBaseUrl, s.openAiApiKey)
     }
 

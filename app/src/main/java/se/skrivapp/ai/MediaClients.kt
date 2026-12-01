@@ -23,7 +23,7 @@ import java.util.Base64
 
 private val json = Json { ignoreUnknownKeys = true }
 
-private fun Response.requireOk(what: String, model: String? = null): Response {
+internal fun Response.requireOk(what: String, model: String? = null): Response {
     if (!isSuccessful) {
         val err = body?.string()?.take(500).orEmpty()
         close()
@@ -54,12 +54,13 @@ suspend fun listModels(http: OkHttpClient, baseUrl: String, apiKey: String): Lis
 
 /** Väljer en ersättningsmodell av rätt slag ur en lista med tillgängliga modeller. */
 object ModelPicker {
-    enum class Kind { IMAGE, TTS, VIDEO }
+    enum class Kind { IMAGE, TTS, VIDEO, CHAT }
 
     private val preferred = mapOf(
-        Kind.IMAGE to listOf("gpt-image-2.5-flare", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini"),
+        Kind.IMAGE to listOf("gpt-image-2.5-flare", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini", "grok-imagine-image"),
         Kind.TTS to listOf("gpt-4o-mini-tts", "tts-1-hd", "tts-1"),
-        Kind.VIDEO to listOf("sora-2", "sora-2-pro"),
+        Kind.VIDEO to listOf("sora-2", "sora-2-pro", "grok-imagine-video-1.5", "grok-imagine-video"),
+        Kind.CHAT to emptyList(),
     )
 
     fun pick(kind: Kind, available: List<String>, exclude: String? = null): String? {
@@ -69,6 +70,7 @@ object ModelPicker {
             Kind.IMAGE -> { id -> "image" in id || "dall-e" in id }
             Kind.TTS -> { id -> "tts" in id }
             Kind.VIDEO -> { id -> "sora" in id || "video" in id }
+            Kind.CHAT -> { id -> listOf("image", "video", "tts", "embedding", "whisper", "moderation").none { it in id } }
         }
         // Nyaste först (högst versionsnummer i sorteringen).
         return ok.filter(match).sortedDescending().firstOrNull()

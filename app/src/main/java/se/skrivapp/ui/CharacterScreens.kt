@@ -224,6 +224,7 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                         Provider.ANTHROPIC to "Anthropic",
                         Provider.OPENAI to "OpenAI",
                         Provider.CUSTOM to settings.customName,
+                        Provider.GROK to "Grok",
                         Provider.EXHUMAN to "Ex-Human",
                     ).forEach { (key, label) ->
                         GlassPill(label, c.chatProvider == key, { c = c.copy(chatProvider = key) })

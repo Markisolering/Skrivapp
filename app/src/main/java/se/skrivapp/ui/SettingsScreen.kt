@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import se.skrivapp.data.Interaction
 import se.skrivapp.data.Likeness
 import se.skrivapp.data.Pace
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,7 +54,7 @@ import se.skrivapp.data.OPENAI_VOICES
 import se.skrivapp.data.Provider
 import se.skrivapp.ui.theme.Glass
 
-private val TABS = listOf("Allmänt", "OpenAI", "Anthropic", "Egen AI", "Ex-Human")
+private val TABS = listOf("Allmänt", "OpenAI", "Anthropic", "Grok", "Egen AI", "Ex-Human")
 
 @Composable
 fun SettingsScreen(back: () -> Unit) {
@@ -86,8 +87,9 @@ fun SettingsScreen(back: () -> Unit) {
                     0 -> GeneralTab(s, set, hasUpdate = update != null) { showUpdate = true }
                     1 -> OpenAiTab(s, set)
                     2 -> AnthropicTab(s, set)
-                    3 -> CustomTab(s, set)
-                    4 -> ExHumanTab(s, set)
+                    3 -> GrokTab(s, set)
+                    4 -> CustomTab(s, set)
+                    5 -> ExHumanTab(s, set)
                 }
                 Text(
                     "Nycklarna sparas bara lokalt i appen och skickas endast till respektive leverantör.",
@@ -115,14 +117,14 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
     GlassSection("Vem gör vad", footer = "Nycklar och modeller ställer du in under respektive flik.") {
         ProviderRow(
             "Text (standard)", s.chatProvider,
-            listOf(Provider.ANTHROPIC to "Anthropic", Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
+            listOf(Provider.ANTHROPIC to "Anthropic", Provider.OPENAI to "OpenAI", Provider.GROK to "Grok", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
         ) { set(s.copy(chatProvider = it)) }
         Hairline()
-        ProviderRow("Bild", s.imageProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human")) {
+        ProviderRow("Bild", s.imageProvider, listOf(Provider.OPENAI to "OpenAI", Provider.GROK to "Grok", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human")) {
             set(s.copy(imageProvider = it))
         }
         Hairline()
-        ProviderRow("Video", s.videoProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human")) {
+        ProviderRow("Video", s.videoProvider, listOf(Provider.OPENAI to "OpenAI", Provider.GROK to "Grok", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human")) {
             set(s.copy(videoProvider = it))
         }
         Hairline()
@@ -272,6 +274,49 @@ private fun AnthropicTab(s: AppSettings, set: (AppSettings) -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------------------- Grok
+
+@Composable
+private fun GrokTab(s: AppSettings, set: (AppSettings) -> Unit) {
+    GlassSection(
+        "Grok (xAI)",
+        footer = "Skapa en nyckel på console.x.ai. Grok kan användas för text, bild och video – välj under " +
+            "Allmänt eller per karaktär. Grok byter ofta modellnamn: finns en modell inte längre väljer appen " +
+            "automatiskt en tillgänglig, eller tryck Hämta mina modeller.",
+    ) {
+        FieldRow("API-nyckel", s.grokApiKey, secret = true) { set(s.copy(grokApiKey = it.trim())) }
+        FieldRow("Bas-URL", s.grokBaseUrl, type = KeyboardType.Uri) { set(s.copy(grokBaseUrl = it.trim())) }
+    }
+    GrokModelsSection(s, set)
+}
+
+/** Modellfält för Grok (text, bild, video) med "Hämta mina modeller". */
+@Composable
+private fun GrokModelsSection(s: AppSettings, set: (AppSettings) -> Unit) {
+    val ai = app().ai
+    val scope = rememberCoroutineScope()
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val isImage: (String) -> Boolean = { "image" in it }
+    val isVideo: (String) -> Boolean = { "video" in it }
+    GlassSection("Modeller", footer = status ?: "Tryck \"Hämta mina modeller\" för att välja bland dina Grok-modeller.") {
+        ChoiceRow("Chatt", s.grokChatModel, models.filterNot { isImage(it) || isVideo(it) }) { set(s.copy(grokChatModel = it)) }
+        ChoiceRow("Bild", s.grokImageModel, models.filter(isImage)) { set(s.copy(grokImageModel = it)) }
+        ChoiceRow("Video", s.grokVideoModel, models.filter(isVideo)) { set(s.copy(grokVideoModel = it)) }
+        Box(Modifier.padding(vertical = 10.dp)) {
+            GlassButton("Hämta mina modeller", onClick = {
+                status = "Hämtar…"
+                scope.launch {
+                    status = runCatching { ai.availableModels(Provider.GROK, s) }.fold(
+                        { models = it; "Hittade ${it.size} modeller. Tryck på pilen vid ett fält för att välja." },
+                        { "Kunde inte hämta modeller: ${it.message}" },
+                    )
+                }
+            })
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------- Egen AI
 
 @Composable
@@ -370,6 +415,7 @@ private fun CharacterAiSection(s: AppSettings) {
         Provider.ANTHROPIC to "Anthropic",
         Provider.OPENAI to "OpenAI",
         Provider.CUSTOM to s.customName,
+        Provider.GROK to "Grok",
         Provider.EXHUMAN to "Ex-Human",
     )
     val custom = characters.filter { it.chatProvider != null }
@@ -520,6 +566,16 @@ private fun ChoiceRow(label: String, value: String, options: List<String>, onCha
 private fun ProviderRow(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleSmall, color = Glass.colors.text)
-        GlassSegmented(options, selected, onSelect)
+        if (options.size <= 3) {
+            GlassSegmented(options, selected, onSelect)
+        } else {
+            // Fler val än som får plats i en segmentkontroll: kapslar som kan scrollas i sidled.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                options.forEach { (key, name) -> GlassPill(name, key == selected, { onSelect(key) }) }
+            }
+        }
     }
 }
