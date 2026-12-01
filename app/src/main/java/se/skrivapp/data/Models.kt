@@ -105,6 +105,10 @@ data class AppSettings(
     val elevenLabsModel: String = "eleven_multilingual_v2",
     /** Röst som används om karaktären saknar egen röst. */
     val defaultVoice: String = "alloy",
+
+    // --- Uppdateringar ---
+    /** GitHub-token med läsrätt till repot (behövs eftersom repot är privat). */
+    val githubToken: String = "",
 )
 
 val OPENAI_VOICES = listOf(

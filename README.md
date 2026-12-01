@@ -37,22 +37,30 @@ säkerhetsfiltret stoppar ett svar provar servern automatiskt med en reservmodel
 
 ## Installera på telefonen
 
-**Enklast:** varje push till GitHub bygger en APK med GitHub Actions.
+**Första gången:** varje push bygger en APK med GitHub Actions.
 1. Gå till fliken **Actions** i repot och öppna det senaste bygget av *Bygg APK*.
-2. Ladda ner **Skrivapp-apk** under *Artifacts* och packa upp zip-filen.
-3. Flytta `app-debug.apk` till telefonen och öppna den. Tillåt installation från okända källor om telefonen frågar.
+   (När en PR har slagits ihop finns APK:n också under **Releases**.)
+2. Ladda ner **Skrivapp-apk** och packa upp zip-filen.
+3. Flytta `Skrivapp.apk` till telefonen och öppna den. Tillåt installation från okända källor om telefonen frågar.
 
-> Varje bygge i GitHub Actions signeras med en ny debug-nyckel. Om Android vägrar uppdatera
-> appen avinstallerar du den gamla versionen först. Då raderas också dina chattar.
+**Från kommandoraden** (kräver Android SDK och JDK 17+): `./gradlew assembleRelease`
 
-**Med Android Studio:** öppna mappen, koppla in telefonen och tryck *Run*.
+## Uppdatera appen
 
-**Från kommandoraden** (kräver Android SDK och JDK 17+):
+1. Skapa en GitHub-token: github.com → Settings → Developer settings → **Fine-grained tokens**.
+   Välj bara repot *Skrivapp* och ge behörigheten **Contents: Read-only**.
+2. Klistra in den i appen under **Inställningar → Uppdateringar**.
+3. Tryck på **uppdateringsikonen** överst i chattlistan. Appen söker också själv vid start
+   och visar en banner när en ny version finns.
+4. Tryck **Ladda ner** och sedan **Installera**. Första gången ber Android dig tillåta att
+   Skrivapp installerar appar. Dina chattar och karaktärer finns kvar efter uppdateringen.
 
-```bash
-./gradlew assembleDebug
-# APK:n hamnar i app/build/outputs/apk/debug/app-debug.apk
-```
+Så skapas nya versioner: när en PR slås ihop till huvudgrenen bygger GitHub Actions appen och
+publicerar den som en release (`build-N`). Appen jämför N med sin egen version.
+
+Alla byggen signeras med samma nyckel (`app/skrivapp.keystore`), annars kan Android inte
+installera en uppdatering ovanpå den gamla versionen. Nyckeln ligger i repot eftersom repot är
+privat. Om repot någon gång görs publikt bör nyckeln flyttas till GitHub Secrets.
 
 ## Kodstruktur
 

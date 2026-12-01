@@ -15,16 +15,33 @@ android {
         applicationId = "se.skrivapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Byggnummer från GitHub Actions – används av uppdateringsfunktionen.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
+        buildConfigField("String", "UPDATE_REPO", "\"Markisolering/Skrivapp\"")
+    }
+
+    signingConfigs {
+        // Samma nyckel i alla byggen, annars kan Android inte installera uppdateringar
+        // ovanpå den gamla versionen. Repot är privat; flytta gärna nyckeln till
+        // GitHub Secrets om repot någon gång görs publikt.
+        create("skrivapp") {
+            storeFile = file("skrivapp.keystore")
+            storePassword = "skrivapp"
+            keyAlias = "skrivapp"
+            keyPassword = "skrivapp"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("skrivapp")
+        }
         release {
             // R8 är avstängt: Anthropic-SDK:n använder Jackson/reflektion.
             isMinifyEnabled = false
-            // Signeras med debug-nyckeln så att APK:n går att installera direkt.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("skrivapp")
         }
     }
 
@@ -35,6 +52,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
