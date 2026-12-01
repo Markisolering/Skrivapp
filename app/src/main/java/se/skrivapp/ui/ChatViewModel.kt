@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import se.skrivapp.SkrivApp
@@ -72,8 +73,14 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
     fun setAllowImages(on: Boolean) = repo.updateChat(chatId) { it.copy(allowImages = on) }
 
     /** Vilken AI som skriver karaktärernas repliker just nu (visas i rubriken). */
-    val textAi: StateFlow<String> = repo.settings.map { app.ai.providerName(it.chatProvider, it) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, app.ai.providerName(repo.settings.value.chatProvider))
+    val textAi: StateFlow<String> = combine(repo.settings, repo.characters, chat) { s, chars, c ->
+        // Har karaktärerna olika AI visas alla, t.ex. "Anthropic + OpenAI".
+        val providers = c?.participantIds.orEmpty()
+            .map { id -> app.ai.chatProviderFor(chars.firstOrNull { it.id == id }, s) }
+            .ifEmpty { listOf(s.chatProvider) }
+            .distinct()
+        providers.joinToString(" + ") { app.ai.providerName(it, s) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, app.ai.providerName(repo.settings.value.chatProvider))
 
     val headerExpanded = repo.settings.map { it.chatHeaderExpanded }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.chatHeaderExpanded)

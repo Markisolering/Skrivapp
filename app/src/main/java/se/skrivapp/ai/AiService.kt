@@ -7,6 +7,7 @@ import okhttp3.Request
 import se.skrivapp.data.AppSettings
 import se.skrivapp.data.Character
 import se.skrivapp.data.Chat
+import se.skrivapp.data.Interaction
 import se.skrivapp.data.Likeness
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
@@ -41,7 +42,10 @@ class AiService(private val repo: Repository) {
         else -> provider
     }
 
-    private fun configuredChatModel(s: AppSettings) = when (s.chatProvider) {
+    /** Text-AI för en karaktär: karaktärens egen, annars appens standard. */
+    fun chatProviderFor(c: Character?, s: AppSettings = settings): String = c?.chatProvider ?: s.chatProvider
+
+    private fun configuredChatModel(s: AppSettings, provider: String = s.chatProvider) = when (provider) {
         Provider.OPENAI -> s.openAiChatModel
         Provider.CUSTOM -> s.customChatModel
         Provider.EXHUMAN -> ""
@@ -89,14 +93,18 @@ class AiService(private val repo: Repository) {
     /** Låter [speaker] skriva nästa replik i [chat]. */
     suspend fun reply(chat: Chat, speaker: Character, onDelta: (String) -> Unit): ChatResult {
         val s = settings
-        if (s.chatProvider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
+        // Varje karaktär kan ha en egen text-AI.
+        val provider = chatProviderFor(speaker, s)
+        if (provider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
         val (system, turns) = PromptBuilder.forCharacter(
-            chat, speaker, repo.characters.value, s.userName, canSendImages = chat.allowImages && canGenerateImages(s),
+            chat, speaker, repo.characters.value, s.userName,
+            canSendImages = chat.allowImages && canGenerateImages(s),
+            interaction = s.characterInteraction,
         )
-        val result = chatBackend(s, s.chatProvider).stream(system, turns, onDelta)
+        val result = chatBackend(s, provider).stream(system, turns, onDelta)
         return result.copy(
             text = PromptBuilder.cleanReply(result.text, speaker.name),
-            origin = Origin(providerName(s.chatProvider, s), result.model ?: configuredChatModel(s)),
+            origin = Origin(providerName(provider, s), result.model ?: configuredChatModel(s, provider)),
         )
     }
 
@@ -118,7 +126,7 @@ class AiService(private val repo: Repository) {
     ): ChatResult {
         val client = exHuman(s)
         val all = repo.characters.value
-        val (description, context) = PromptBuilder.forExHuman(chat, speaker, all, s.userName)
+        val (description, context) = PromptBuilder.forExHuman(chat, speaker, all, s.userName, s.characterInteraction)
         // Id per chatt och karaktär så att Ex-Humans långtidsminne inte blandar ihop chattar.
         val bot = ExHumanProfile("${chat.id}:${speaker.id}", speaker.name, description, speaker.appearance)
         val user = ExHumanProfile("${chat.id}:user", s.userName, "")
@@ -379,6 +387,7 @@ object PromptBuilder {
         all: List<Character>,
         userName: String,
         canSendImages: Boolean = false,
+        interaction: String = Interaction.REACT,
     ): Pair<String, List<Turn>> {
         val others = chat.participantIds.filter { it != speaker.id }
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
@@ -408,6 +417,15 @@ object PromptBuilder {
             appendLine("- Håll repliken kort som i en chatt (1–4 meningar) om inte situationen kräver mer.")
             appendLine("- Handlingar kan skrivas mellan *asterisker*.")
             appendLine("- Svara på samma språk som konversationen förs på.")
+            when (interaction) {
+                Interaction.INDEPENDENT ->
+                    appendLine("- Svara $userName direkt. Kommentera inte vad de andra karaktärerna just har svarat.")
+                Interaction.CONVERSATION -> {
+                    appendLine("- Reagera på vad de andra just sagt: håll med, säg emot, fråga dem saker.")
+                    appendLine("- Ni får gärna prata med varandra, inte bara med $userName.")
+                }
+                else -> appendLine("- Du får gärna reagera på vad de andra just har sagt.")
+            }
             if (canSendImages) {
                 appendLine()
                 appendLine("## Skicka bilder")
@@ -437,8 +455,7 @@ object PromptBuilder {
             }
         }
 
-        chat.messages
-            .filter { !it.pending && !it.error && it.sender != Sender.SYSTEM }
+        visibleHistory(chat, speaker, interaction)
             .takeLast(HISTORY_LIMIT)
             .forEach { m ->
                 val name = senderName(m, all, userName)
@@ -462,12 +479,26 @@ object PromptBuilder {
         return system to mergeAdjacent(turns)
     }
 
+    /**
+     * Historiken som en karaktär får se. I läget [Interaction.INDEPENDENT] döljs de andra
+     * karaktärernas svar efter ditt senaste meddelande, så att alla svarar dig var för sig.
+     */
+    fun visibleHistory(chat: Chat, speaker: Character, interaction: String): List<Message> {
+        val msgs = chat.messages.filter { !it.pending && !it.error && it.sender != Sender.SYSTEM }
+        if (interaction != Interaction.INDEPENDENT) return msgs
+        val lastUser = msgs.indexOfLast { it.sender == Sender.USER }
+        return msgs.filterIndexed { i, m ->
+            i <= lastUser || m.sender != Sender.CHARACTER || m.characterId == speaker.id
+        }
+    }
+
     /** Beskrivning och historik i Ex-Humans format (turn = "user"/"bot"). */
     fun forExHuman(
         chat: Chat,
         speaker: Character,
         all: List<Character>,
         userName: String,
+        interaction: String = Interaction.REACT,
     ): Pair<String, List<ExHumanTurn>> {
         val others = chat.participantIds.filter { it != speaker.id }
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
@@ -480,8 +511,7 @@ object PromptBuilder {
             }
             if (chat.scenario.isNotBlank()) append(" Scen: ${chat.scenario}")
         }
-        val context = chat.messages
-            .filter { !it.pending && !it.error && it.sender != Sender.SYSTEM }
+        val context = visibleHistory(chat, speaker, interaction)
             .mapNotNull { m ->
                 val content = describe(m, all).takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id

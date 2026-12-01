@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -202,6 +203,30 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                     singleLine = false, minLines = 2, maxLines = 5,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
+            }
+
+            GlassSection(
+                "Text-AI",
+                footer = "Vilken AI som skriver ${c.name.ifBlank { "karaktären" }}s repliker. " +
+                    "Standard följer Inställningar → Allmänt (nu ${application.ai.providerName(settings.chatProvider, settings)}).",
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        null to "Standard",
+                        Provider.ANTHROPIC to "Anthropic",
+                        Provider.OPENAI to "OpenAI",
+                        Provider.CUSTOM to settings.customName,
+                        Provider.EXHUMAN to "Ex-Human",
+                    ).forEach { (key, label) ->
+                        GlassPill(label, c.chatProvider == key, { c = c.copy(chatProvider = key) })
+                    }
+                }
             }
 
             GlassSection("Röst") {

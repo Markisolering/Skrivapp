@@ -170,6 +170,15 @@ class ScreenshotTest {
         File("build/screens/0-appikon.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test @Config(qualifiers = "w400dp-h3000dp-xxhdpi")
+    fun settingsTall() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
+        val c = app.repo.characters.value
+        app.repo.upsertCharacter(c[0].copy(chatProvider = se.skrivapp.data.Provider.OPENAI))
+        app.repo.saveSettings(app.repo.settings.value.copy(characterInteraction = se.skrivapp.data.Interaction.CONVERSATION))
+        shot("10-installningar-hela") { SettingsScreen {} }
+    }
+
     @Test fun characterEdit() {
         val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
         val id = app.repo.characters.value[0].id
