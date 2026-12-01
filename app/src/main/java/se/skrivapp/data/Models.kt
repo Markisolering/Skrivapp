@@ -66,13 +66,13 @@ data class Chat(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
-object ChatProvider {
+/** Leverantörer som kan väljas för de olika funktionerna. */
+object Provider {
     const val ANTHROPIC = "anthropic"
     const val OPENAI = "openai"
-}
-
-object TtsProvider {
-    const val OPENAI = "openai"
+    /** "Ospecificerad AI": valfritt API i OpenAI-format. */
+    const val CUSTOM = "custom"
+    const val EXHUMAN = "exhuman"
     const val ELEVENLABS = "elevenlabs"
 }
 
@@ -81,14 +81,19 @@ data class AppSettings(
     /** Vad karaktärerna kallar dig. */
     val userName: String = "Jag",
 
-    // --- Text/chatt ---
-    val chatProvider: String = ChatProvider.ANTHROPIC,
+    // --- Vilken leverantör som används till vad ---
+    val chatProvider: String = Provider.ANTHROPIC,
+    val imageProvider: String = Provider.OPENAI,
+    val videoProvider: String = Provider.OPENAI,
+    val ttsProvider: String = Provider.OPENAI,
+
+    // --- Anthropic ---
     val anthropicApiKey: String = "",
     val anthropicModel: String = "claude-opus-5-5",
     /** low / medium / high / xhigh / max – tom = modellens standard. */
     val anthropicEffort: String = "low",
 
-    // --- OpenAI-kompatibelt API (chatt, bild, röst, video) ---
+    // --- OpenAI ---
     val openAiBaseUrl: String = "https://api.openai.com/v1",
     val openAiApiKey: String = "",
     val openAiChatModel: String = "gpt-4.1-mini",
@@ -98,9 +103,24 @@ data class AppSettings(
     val videoSeconds: String = "4",
     val videoSize: String = "720x1280",
 
-    // --- Röst ---
-    val ttsProvider: String = TtsProvider.OPENAI,
     val openAiTtsModel: String = "gpt-4o-mini-tts",
+
+    // --- Ospecificerad AI (valfritt API i OpenAI-format) ---
+    val customName: String = "Egen AI",
+    val customBaseUrl: String = "",
+    val customApiKey: String = "",
+    val customChatModel: String = "",
+    val customImageModel: String = "",
+    val customTtsModel: String = "",
+    val customVideoModel: String = "",
+
+    // --- Ex-Human ---
+    val exHumanApiKey: String = "",
+    val exHumanBaseUrl: String = "https://api.exh.ai",
+    /** Låt Ex-Human-karaktärer skicka bilder i sina svar (om API:t returnerar det). */
+    val exHumanImages: Boolean = true,
+
+    // --- ElevenLabs ---
     val elevenLabsApiKey: String = "",
     val elevenLabsModel: String = "eleven_multilingual_v2",
     /** Röst som används om karaktären saknar egen röst. */

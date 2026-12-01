@@ -50,6 +50,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -98,8 +102,15 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Bildvisning
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
+    // Bakgrundsoskärpa för glas-designen
+    implementation("dev.chrisbanes.haze:haze:1.7.1")
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Skärmbilder av UI:t på JVM (körs bara med SCREENSHOTS=1).
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

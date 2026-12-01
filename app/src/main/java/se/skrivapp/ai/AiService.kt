@@ -1,15 +1,17 @@
 package se.skrivapp.ai
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import se.skrivapp.data.AppSettings
 import se.skrivapp.data.Character
 import se.skrivapp.data.Chat
-import se.skrivapp.data.ChatProvider
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
+import se.skrivapp.data.Provider
 import se.skrivapp.data.Repository
 import se.skrivapp.data.Sender
-import se.skrivapp.data.TtsProvider
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -29,49 +31,92 @@ class AiService(private val repo: Repository) {
 
     // ------------------------------------------------------------------ text
 
-    private fun chatBackend(s: AppSettings = settings): ChatBackend = when (s.chatProvider) {
-        ChatProvider.OPENAI -> {
-            requireKey(s.openAiApiKey.isNotBlank() || !s.openAiBaseUrl.contains("api.openai.com"),
-                "Ange en API-nyckel för det OpenAI-kompatibla API:t i Inställningar.")
+    /** Textmodell i "vanligt" format (system + turer). Ex-Human hanteras separat. */
+    private fun chatBackend(s: AppSettings, provider: String): ChatBackend = when (provider) {
+        Provider.OPENAI -> {
+            require(s.openAiApiKey.isNotBlank() || !s.openAiBaseUrl.contains("api.openai.com"),
+                "Ange din OpenAI-nyckel under Inställningar → OpenAI.")
             OpenAiCompatibleBackend(http, s.openAiBaseUrl, s.openAiApiKey, s.openAiChatModel)
         }
+        Provider.CUSTOM -> {
+            require(s.customBaseUrl.isNotBlank() && s.customChatModel.isNotBlank(),
+                "Ange bas-URL och chattmodell under Inställningar → ${s.customName}.")
+            OpenAiCompatibleBackend(http, s.customBaseUrl, s.customApiKey, s.customChatModel)
+        }
         else -> {
-            requireKey(s.anthropicApiKey.isNotBlank(), "Ange din Anthropic API-nyckel i Inställningar.")
+            require(s.anthropicApiKey.isNotBlank(), "Ange din Anthropic-nyckel under Inställningar → Anthropic.")
             AnthropicBackend(AnthropicBackend.client(s.anthropicApiKey), s.anthropicModel, s.anthropicEffort)
         }
     }
 
     /** Låter [speaker] skriva nästa replik i [chat]. */
     suspend fun reply(chat: Chat, speaker: Character, onDelta: (String) -> Unit): ChatResult {
-        val (system, turns) = PromptBuilder.forCharacter(chat, speaker, repo.characters.value, settings.userName)
-        val result = chatBackend().stream(system, turns, onDelta)
+        val s = settings
+        if (s.chatProvider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
+        val (system, turns) = PromptBuilder.forCharacter(chat, speaker, repo.characters.value, s.userName)
+        val result = chatBackend(s, s.chatProvider).stream(system, turns, onDelta)
         return result.copy(text = PromptBuilder.cleanReply(result.text, speaker.name))
+    }
+
+    private suspend fun exHumanReply(
+        s: AppSettings, chat: Chat, speaker: Character, onDelta: (String) -> Unit,
+    ): ChatResult {
+        require(s.exHumanApiKey.isNotBlank(), "Ange din Ex-Human-nyckel under Inställningar → Ex-Human.")
+        val all = repo.characters.value
+        val (description, context) = PromptBuilder.forExHuman(chat, speaker, all, s.userName)
+        val reply = ExHumanClient(http, s.exHumanBaseUrl, s.exHumanApiKey)
+            .respond(speaker.name, description, s.userName, context)
+        val text = PromptBuilder.cleanReply(reply.text, speaker.name)
+        onDelta(text)
+        return ChatResult(text, imageUrl = reply.imageUrl?.takeIf { s.exHumanImages })
     }
 
     /** Ber textmodellen skriva en bild-/videoprompt som beskriver den aktuella scenen. */
     suspend fun scenePrompt(chat: Chat, forVideo: Boolean): String {
-        val (system, turns) = PromptBuilder.forScene(chat, repo.characters.value, settings.userName, forVideo)
-        val text = chatBackend().stream(system, turns) {}.text.trim()
+        val s = settings
+        val all = repo.characters.value
+        // Ex-Human är en karaktärsmodell och passar inte för att skriva prompter;
+        // använd då en enkel beskrivning byggd direkt från chatten.
+        if (s.chatProvider == Provider.EXHUMAN) return PromptBuilder.simpleScene(chat, all)
+        val (system, turns) = PromptBuilder.forScene(chat, all, s.userName, forVideo)
+        val text = chatBackend(s, s.chatProvider).stream(system, turns) {}.text.trim()
         if (text.isBlank()) throw AiException("Kunde inte skapa en beskrivning av scenen.")
         return text
     }
 
     // ------------------------------------------------------------------ media
 
-    private fun media(s: AppSettings = settings): OpenAiMediaClient {
-        requireKey(s.openAiApiKey.isNotBlank(), "Bild, röst och video kräver en OpenAI-kompatibel API-nyckel i Inställningar.")
-        return OpenAiMediaClient(http, s.openAiBaseUrl, s.openAiApiKey)
+    /** Bild/röst/video-klient för OpenAI eller den egna (ospecificerade) AI:n. */
+    private fun media(s: AppSettings, provider: String, what: String): OpenAiMediaClient = when (provider) {
+        Provider.CUSTOM -> {
+            require(s.customBaseUrl.isNotBlank(), "Ange bas-URL under Inställningar → ${s.customName} för $what.")
+            OpenAiMediaClient(http, s.customBaseUrl, s.customApiKey)
+        }
+        else -> {
+            require(s.openAiApiKey.isNotBlank(), "$what kräver en OpenAI-nyckel under Inställningar → OpenAI.")
+            OpenAiMediaClient(http, s.openAiBaseUrl, s.openAiApiKey)
+        }
+    }
+
+    private fun model(provider: String, openAi: String, custom: String, what: String): String {
+        val m = if (provider == Provider.CUSTOM) custom else openAi
+        require(m.isNotBlank(), "Ange en modell för $what i Inställningar.")
+        return m
     }
 
     suspend fun generateImage(prompt: String): File {
         val s = settings
-        val bytes = media(s).image(s.imageModel, prompt, s.imageSize)
+        val bytes = media(s, s.imageProvider, "Bilder")
+            .image(model(s.imageProvider, s.imageModel, s.customImageModel, "bilder"), prompt, s.imageSize)
         return repo.newMediaFile("png").apply { writeBytes(bytes) }
     }
 
     suspend fun generateVideo(prompt: String, onProgress: (Int) -> Unit): File {
         val s = settings
-        val bytes = media(s).video(s.videoModel, prompt, s.videoSeconds, s.videoSize, onProgress)
+        val bytes = media(s, s.videoProvider, "Video").video(
+            model(s.videoProvider, s.videoModel, s.customVideoModel, "video"),
+            prompt, s.videoSeconds, s.videoSize, onProgress,
+        )
         return repo.newMediaFile("mp4").apply { writeBytes(bytes) }
     }
 
@@ -79,16 +124,27 @@ class AiService(private val repo: Repository) {
         val s = settings
         val voice = character?.voice?.takeIf { it.isNotBlank() } ?: s.defaultVoice
         val bytes = when (s.ttsProvider) {
-            TtsProvider.ELEVENLABS -> {
-                requireKey(s.elevenLabsApiKey.isNotBlank(), "Ange din ElevenLabs API-nyckel i Inställningar.")
+            Provider.ELEVENLABS -> {
+                require(s.elevenLabsApiKey.isNotBlank(), "Ange din ElevenLabs-nyckel under Inställningar.")
                 ElevenLabsClient(http, s.elevenLabsApiKey).speech(voice, s.elevenLabsModel, text)
             }
-            else -> media(s).speech(s.openAiTtsModel, voice, text)
+            else -> media(s, s.ttsProvider, "Röst").speech(
+                model(s.ttsProvider, s.openAiTtsModel, s.customTtsModel, "röst"), voice, text,
+            )
         }
         return repo.newMediaFile("mp3").apply { writeBytes(bytes) }
     }
 
-    private fun requireKey(ok: Boolean, message: String) {
+    /** Laddar ner en bild (t.ex. från ett Ex-Human-svar) till appens mediemapp. */
+    suspend fun downloadImage(url: String): File = withContext(Dispatchers.IO) {
+        val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw AiException("Kunde inte hämta bilden (${resp.code}).")
+            resp.body!!.bytes()
+        }
+        repo.newMediaFile("png").apply { writeBytes(bytes) }
+    }
+
+    private fun require(ok: Boolean, message: String) {
         if (!ok) throw AiException(message)
     }
 }
@@ -163,6 +219,50 @@ object PromptBuilder {
             add(Role.USER, "(Fortsätt konversationen som ${speaker.name}.)")
         }
         return system to mergeAdjacent(turns)
+    }
+
+    /** Beskrivning och historik i Ex-Humans format (turn = "user"/"bot"). */
+    fun forExHuman(
+        chat: Chat,
+        speaker: Character,
+        all: List<Character>,
+        userName: String,
+    ): Pair<String, List<ExHumanTurn>> {
+        val others = chat.participantIds.filter { it != speaker.id }
+            .mapNotNull { id -> all.firstOrNull { it.id == id } }
+        val description = buildString {
+            append(speaker.persona.ifBlank { "En vänlig karaktär." })
+            if (speaker.appearance.isNotBlank()) append(" Utseende: ${speaker.appearance}.")
+            if (others.isNotEmpty()) {
+                append(" Är i en gruppchatt med $userName och ")
+                append(others.joinToString(", ") { it.name })
+                append(". Andras meddelanden visas som \"[Namn]: text\".")
+            }
+            if (chat.scenario.isNotBlank()) append(" Scen: ${chat.scenario}")
+        }
+        val context = chat.messages
+            .filter { !it.pending && !it.error && it.sender != Sender.SYSTEM }
+            .mapNotNull { m ->
+                val content = describe(m).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
+                when {
+                    own && m.media == null -> ExHumanTurn("bot", content)
+                    // Ensam med användaren: skicka texten rakt av.
+                    m.sender == Sender.USER && others.isEmpty() -> ExHumanTurn("user", content)
+                    else -> ExHumanTurn("user", "[${senderName(m, all, userName)}]: $content")
+                }
+            }
+            .takeLast(ExHumanClient.MAX_CONTEXT)
+        return description to context
+    }
+
+    /** Enkel scenbeskrivning utan AI (används med Ex-Human). */
+    fun simpleScene(chat: Chat, all: List<Character>): String {
+        val looks = chat.participantIds.mapNotNull { id -> all.firstOrNull { it.id == id } }
+            .joinToString("; ") { c -> "${c.name}: ${c.appearance.ifBlank { c.persona.take(120) }}" }
+        val last = chat.messages.lastOrNull { it.text.isNotBlank() }?.text?.take(300).orEmpty()
+        return listOf(chat.scenario, looks, last).filter { it.isNotBlank() }.joinToString(". ")
+            .ifBlank { "A cozy scene with friends talking" }
     }
 
     fun forScene(chat: Chat, all: List<Character>, userName: String, forVideo: Boolean): Pair<String, List<Turn>> {

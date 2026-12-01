@@ -116,6 +116,14 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
         }
         updateMessage(msg.id) { it.copy(text = finalText, pending = false, error = result.refused && result.text.isBlank()) }
 
+        // Ex-Human kan svara med en bild.
+        result.imageUrl?.let { url ->
+            status.value = "${speaker.name} skickar en bild…"
+            runCatching { ai.downloadImage(url) }.onSuccess { file ->
+                updateMessage(msg.id) { it.copy(media = Media(MediaType.IMAGE, file.absolutePath, "")) }
+            }
+        }
+
         if (current()?.autoSpeak == true && result.text.isNotBlank()) {
             status.value = "${speaker.name} pratar…"
             speakInternal(msg.id, waitForEnd = true)

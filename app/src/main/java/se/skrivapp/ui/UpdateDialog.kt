@@ -3,12 +3,10 @@ package se.skrivapp.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +76,7 @@ fun UpdateDialog(onDismiss: () -> Unit, openSettings: () -> Unit) {
 
     val dismiss = { job?.cancel(); onDismiss() }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Uppdatera appen") },
         text = {
@@ -117,23 +115,23 @@ fun UpdateDialog(onDismiss: () -> Unit, openSettings: () -> Unit) {
         },
         confirmButton = {
             when (val s = state) {
-                is UpdateState.Available -> TextButton(onClick = { download(s.info) }) { Text("Ladda ner") }
+                is UpdateState.Available -> GlassTextButton(onClick = { download(s.info) }) { Text("Ladda ner") }
                 is UpdateState.Ready ->
                     if (canInstall) {
-                        TextButton(onClick = {
+                        GlassTextButton(onClick = {
                             runCatching { updater.install(s.file) }
                                 .onFailure { state = UpdateState.Failed(it.message ?: "Kunde inte starta installationen.") }
                         }) { Text("Installera") }
                     } else {
-                        TextButton(onClick = { context.startActivity(updater.permissionIntent()) }) { Text("Ge tillstånd") }
+                        GlassTextButton(onClick = { context.startActivity(updater.permissionIntent()) }) { Text("Ge tillstånd") }
                     }
                 is UpdateState.Failed ->
-                    if (!updater.hasToken) TextButton(onClick = { onDismiss(); openSettings() }) { Text("Inställningar") }
-                    else TextButton(onClick = { check() }) { Text("Försök igen") }
-                UpdateState.UpToDate -> TextButton(onClick = { check() }) { Text("Sök igen") }
+                    if (!updater.hasToken) GlassTextButton(onClick = { onDismiss(); openSettings() }) { Text("Inställningar") }
+                    else GlassTextButton(onClick = { check() }) { Text("Försök igen") }
+                UpdateState.UpToDate -> GlassTextButton(onClick = { check() }) { Text("Sök igen") }
                 else -> {}
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Stäng") } },
+        dismissButton = { GlassTextButton(onClick = dismiss) { Text("Stäng") } },
     )
 }

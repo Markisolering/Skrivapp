@@ -3,200 +3,267 @@ package se.skrivapp.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import se.skrivapp.BuildConfig
+import se.skrivapp.data.AppSettings
 import se.skrivapp.data.CLAUDE_MODELS
-import se.skrivapp.data.ChatProvider
 import se.skrivapp.data.OPENAI_VOICES
-import se.skrivapp.data.TtsProvider
+import se.skrivapp.data.Provider
+import se.skrivapp.ui.theme.Glass
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val TABS = listOf("Allmänt", "OpenAI", "Anthropic", "Egen AI", "Ex-Human")
+
 @Composable
 fun SettingsScreen(back: () -> Unit) {
-    val repo = app().repo
+    val application = app()
+    val repo = application.repo
     var s by remember { mutableStateOf(repo.settings.value) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var showUpdate by remember { mutableStateOf(false) }
+    val update by application.updater.available.collectAsState()
     val save = { repo.saveSettings(s); back() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Inställningar") },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka") } },
-                actions = { TextButton(onClick = save) { Text("Spara") } },
-            )
-        },
+    GlassScaffold(
+        title = "Inställningar",
+        onBack = back,
+        actions = { GlassButton("Spara", onClick = save, prominent = true) },
     ) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(padding),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Field("Ditt namn i chattar", s.userName) { s = s.copy(userName = it) }
-
-            Section("Text (karaktärernas repliker)")
-            Segmented(
-                options = listOf(ChatProvider.ANTHROPIC to "Claude", ChatProvider.OPENAI to "OpenAI-kompatibel"),
-                selected = s.chatProvider,
-            ) { s = s.copy(chatProvider = it) }
-
-            if (s.chatProvider == ChatProvider.ANTHROPIC) {
-                SecretField("Anthropic API-nyckel", s.anthropicApiKey) { s = s.copy(anthropicApiKey = it) }
-                Choice("Modell", s.anthropicModel, CLAUDE_MODELS) { s = s.copy(anthropicModel = it) }
-                Choice(
-                    "Effort (tankedjup)", s.anthropicEffort, listOf("low", "medium", "high", "xhigh", "max"),
-                    help = "low ger snabbast och billigast svar – oftast lagom för chatt.",
-                ) { s = s.copy(anthropicEffort = it) }
-            } else {
-                Help("Fungerar med OpenAI, OpenRouter, Groq, Mistral, LM Studio, Ollama m.fl. Bas-URL och nyckel anges under \"OpenAI-kompatibelt API\" nedan.")
-                Field("Chattmodell", s.openAiChatModel) { s = s.copy(openAiChatModel = it) }
+            GlassTabs(TABS, tab, { tab = it })
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                when (tab) {
+                    0 -> GeneralTab(s, { s = it }, hasUpdate = update != null) { repo.saveSettings(s); showUpdate = true }
+                    1 -> OpenAiTab(s) { s = it }
+                    2 -> AnthropicTab(s) { s = it }
+                    3 -> CustomTab(s) { s = it }
+                    4 -> ExHumanTab(s) { s = it }
+                }
+                Text(
+                    "Nycklarna sparas bara lokalt i appen och skickas endast till respektive leverantör.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Glass.colors.secondaryText,
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                )
+                Spacer(Modifier.height(8.dp))
             }
-
-            Section("OpenAI-kompatibelt API (bild, röst, video)")
-            Field("Bas-URL", s.openAiBaseUrl, KeyboardType.Uri) { s = s.copy(openAiBaseUrl = it) }
-            SecretField("API-nyckel", s.openAiApiKey) { s = s.copy(openAiApiKey = it) }
-            Field("Bildmodell", s.imageModel) { s = s.copy(imageModel = it) }
-            Choice("Bildstorlek", s.imageSize, listOf("1024x1024", "1024x1536", "1536x1024", "auto")) { s = s.copy(imageSize = it) }
-            Field("Videomodell", s.videoModel) { s = s.copy(videoModel = it) }
-            Choice("Videolängd (sekunder)", s.videoSeconds, listOf("4", "8", "12")) { s = s.copy(videoSeconds = it) }
-            Choice("Videoformat", s.videoSize, listOf("720x1280", "1280x720", "1024x1792", "1792x1024")) { s = s.copy(videoSize = it) }
-
-            Section("Röst (uppläsning)")
-            Segmented(
-                options = listOf(TtsProvider.OPENAI to "OpenAI", TtsProvider.ELEVENLABS to "ElevenLabs"),
-                selected = s.ttsProvider,
-            ) { s = s.copy(ttsProvider = it) }
-            if (s.ttsProvider == TtsProvider.OPENAI) {
-                Field("Röstmodell", s.openAiTtsModel) { s = s.copy(openAiTtsModel = it) }
-                Choice("Standardröst", s.defaultVoice, OPENAI_VOICES) { s = s.copy(defaultVoice = it) }
-            } else {
-                SecretField("ElevenLabs API-nyckel", s.elevenLabsApiKey) { s = s.copy(elevenLabsApiKey = it) }
-                Field("ElevenLabs-modell", s.elevenLabsModel) { s = s.copy(elevenLabsModel = it) }
-                Field("Standardröst (voice-id)", s.defaultVoice) { s = s.copy(defaultVoice = it) }
-            }
-
-            Section("Uppdateringar")
-            Help(
-                "Appen hämtar nya versioner från GitHub-repot ${se.skrivapp.BuildConfig.UPDATE_REPO}. Eftersom repot är privat " +
-                    "behövs en token: github.com → Settings → Developer settings → Fine-grained tokens, välj bara det repot " +
-                    "och ge behörigheten Contents: Read-only."
-            )
-            SecretField("GitHub-token", s.githubToken) { s = s.copy(githubToken = it) }
-            TextButton(onClick = { repo.saveSettings(s); showUpdate = true }) {
-                Text("Sök efter uppdatering (installerad: ${se.skrivapp.BuildConfig.VERSION_NAME})")
-            }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Help("Nycklarna sparas bara lokalt i appen på din telefon och skickas endast till respektive leverantör.")
-            TextButton(onClick = save, modifier = Modifier.fillMaxWidth()) { Text("Spara") }
         }
     }
 
     if (showUpdate) UpdateDialog(onDismiss = { showUpdate = false }, openSettings = { showUpdate = false })
 }
 
-@Composable
-private fun Section(title: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp))
-}
+// ---------------------------------------------------------------------------- Allmänt
 
 @Composable
-private fun Help(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
+private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Boolean, onUpdate: () -> Unit) {
+    GlassSection("Du") {
+        FieldRow("Ditt namn i chattar", s.userName) { set(s.copy(userName = it)) }
+    }
 
-@Composable
-private fun Field(label: String, value: String, type: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = type),
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
+    GlassSection("Vem gör vad", footer = "Nycklar och modeller ställer du in under respektive flik.") {
+        ProviderRow(
+            "Text", s.chatProvider,
+            listOf(Provider.ANTHROPIC to "Anthropic", Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
+        ) { set(s.copy(chatProvider = it)) }
+        Hairline()
+        ProviderRow("Bild", s.imageProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName)) {
+            set(s.copy(imageProvider = it))
+        }
+        Hairline()
+        ProviderRow("Video", s.videoProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName)) {
+            set(s.copy(videoProvider = it))
+        }
+        Hairline()
+        ProviderRow(
+            "Röst", s.ttsProvider,
+            listOf(Provider.OPENAI to "OpenAI", Provider.ELEVENLABS to "ElevenLabs", Provider.CUSTOM to s.customName),
+        ) { set(s.copy(ttsProvider = it)) }
+    }
 
-@Composable
-private fun SecretField(label: String, value: String, onChange: (String) -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = value, onValueChange = { onChange(it.trim()) }, label = { Text(label) }, singleLine = true,
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
-                Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Visa")
+    if (s.ttsProvider == Provider.ELEVENLABS) {
+        GlassSection("ElevenLabs") {
+            FieldRow("API-nyckel", s.elevenLabsApiKey, secret = true) { set(s.copy(elevenLabsApiKey = it)) }
+            FieldRow("Modell", s.elevenLabsModel) { set(s.copy(elevenLabsModel = it)) }
+            FieldRow("Standardröst (voice-id)", s.defaultVoice) { set(s.copy(defaultVoice = it)) }
+        }
+    } else {
+        GlassSection("Röst") {
+            ChoiceRow("Standardröst", s.defaultVoice, OPENAI_VOICES) { set(s.copy(defaultVoice = it)) }
+        }
+    }
+
+    GlassSection(
+        "Uppdateringar",
+        footer = "Repot är privat, så appen behöver en GitHub-token: github.com → Settings → Developer settings → " +
+            "Fine-grained tokens. Välj bara repot ${BuildConfig.UPDATE_REPO} och behörigheten Contents: Read-only.",
+    ) {
+        FieldRow("GitHub-token", s.githubToken, secret = true) { set(s.copy(githubToken = it.trim())) }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge, color = Glass.colors.text)
+                if (hasUpdate) {
+                    Text("En ny version finns", style = MaterialTheme.typography.bodySmall, color = Glass.colors.accent)
+                }
             }
-        },
-        modifier = Modifier.fillMaxWidth(),
+            GlassButton("Uppdatera appen", onClick = onUpdate, prominent = hasUpdate, icon = Icons.Default.SystemUpdate)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- OpenAI
+
+@Composable
+private fun OpenAiTab(s: AppSettings, set: (AppSettings) -> Unit) {
+    GlassSection("Konto", footer = "Bas-URL kan bytas till en annan tjänst med samma format, t.ex. OpenRouter.") {
+        FieldRow("API-nyckel", s.openAiApiKey, secret = true) { set(s.copy(openAiApiKey = it.trim())) }
+        FieldRow("Bas-URL", s.openAiBaseUrl, type = KeyboardType.Uri) { set(s.copy(openAiBaseUrl = it.trim())) }
+    }
+    GlassSection("Modeller") {
+        FieldRow("Chatt", s.openAiChatModel) { set(s.copy(openAiChatModel = it)) }
+        FieldRow("Bild", s.imageModel) { set(s.copy(imageModel = it)) }
+        FieldRow("Röst", s.openAiTtsModel) { set(s.copy(openAiTtsModel = it)) }
+        FieldRow("Video", s.videoModel) { set(s.copy(videoModel = it)) }
+    }
+    MediaFormatSection(s, set)
+}
+
+@Composable
+private fun MediaFormatSection(s: AppSettings, set: (AppSettings) -> Unit) {
+    GlassSection("Format för bild och video") {
+        ChoiceRow("Bildstorlek", s.imageSize, listOf("1024x1024", "1024x1536", "1536x1024", "auto")) { set(s.copy(imageSize = it)) }
+        ChoiceRow("Videolängd (sekunder)", s.videoSeconds, listOf("4", "8", "12")) { set(s.copy(videoSeconds = it)) }
+        ChoiceRow("Videoformat", s.videoSize, listOf("720x1280", "1280x720", "1024x1792", "1792x1024")) { set(s.copy(videoSize = it)) }
+    }
+}
+
+// ---------------------------------------------------------------------------- Anthropic
+
+@Composable
+private fun AnthropicTab(s: AppSettings, set: (AppSettings) -> Unit) {
+    GlassSection("Konto", footer = "Skapa en nyckel på console.anthropic.com. Anthropic används för text.") {
+        FieldRow("API-nyckel", s.anthropicApiKey, secret = true) { set(s.copy(anthropicApiKey = it.trim())) }
+    }
+    GlassSection("Modell", footer = "Effort styr hur mycket modellen tänker. \"low\" ger snabbast och billigast svar – oftast lagom för chatt.") {
+        ChoiceRow("Modell", s.anthropicModel, CLAUDE_MODELS) { set(s.copy(anthropicModel = it)) }
+        ChoiceRow("Effort", s.anthropicEffort, listOf("low", "medium", "high", "xhigh", "max")) { set(s.copy(anthropicEffort = it)) }
+    }
+}
+
+// ---------------------------------------------------------------------------- Egen AI
+
+@Composable
+private fun CustomTab(s: AppSettings, set: (AppSettings) -> Unit) {
+    GlassSection(
+        "Ospecificerad AI",
+        footer = "Valfri tjänst med OpenAI-kompatibelt API, t.ex. OpenRouter, Groq, Mistral, Together, " +
+            "DeepSeek, LM Studio eller Ollama. Lämna modellfält tomma för det tjänsten inte kan.",
+    ) {
+        FieldRow("Namn (visas i appen)", s.customName) { set(s.copy(customName = it)) }
+        FieldRow("Bas-URL", s.customBaseUrl, placeholder = "https://…/v1", type = KeyboardType.Uri) {
+            set(s.copy(customBaseUrl = it.trim()))
+        }
+        FieldRow("API-nyckel", s.customApiKey, secret = true) { set(s.copy(customApiKey = it.trim())) }
+    }
+    GlassSection("Modeller") {
+        FieldRow("Chatt", s.customChatModel, placeholder = "t.ex. meta-llama/llama-3.3-70b") { set(s.copy(customChatModel = it)) }
+        FieldRow("Bild", s.customImageModel) { set(s.copy(customImageModel = it)) }
+        FieldRow("Röst", s.customTtsModel) { set(s.copy(customTtsModel = it)) }
+        FieldRow("Video", s.customVideoModel) { set(s.copy(customVideoModel = it)) }
+    }
+    MediaFormatSection(s, set)
+}
+
+// ---------------------------------------------------------------------------- Ex-Human
+
+@Composable
+private fun ExHumanTab(s: AppSettings, set: (AppSettings) -> Unit) {
+    GlassSection(
+        "Ex-Human",
+        footer = "Ex-Human (exh.ai) är gjort för AI-karaktärer. Karaktärens personlighet skickas som profil och " +
+            "chatten som historik (max 40 meddelanden). Välj Ex-Human för Text under Allmänt.",
+    ) {
+        FieldRow("API-nyckel", s.exHumanApiKey, secret = true) { set(s.copy(exHumanApiKey = it.trim())) }
+        FieldRow("Bas-URL", s.exHumanBaseUrl, type = KeyboardType.Uri) { set(s.copy(exHumanBaseUrl = it.trim())) }
+        GlassToggleRow(
+            "Tillåt bilder i svaren", s.exHumanImages, { set(s.copy(exHumanImages = it)) },
+            help = "Karaktärerna kan skicka bilder när API:t returnerar det.",
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------- byggstenar
+
+@Composable
+private fun FieldRow(
+    label: String,
+    value: String,
+    secret: Boolean = false,
+    placeholder: String? = null,
+    type: KeyboardType = KeyboardType.Text,
+    onChange: (String) -> Unit,
+) {
+    GlassTextField(
+        value = value, onValueChange = onChange, label = label, placeholder = placeholder,
+        secret = secret, keyboardOptions = KeyboardOptions(keyboardType = type),
+        modifier = Modifier.padding(vertical = 8.dp),
     )
 }
 
-/** Textfält med förslag – man kan välja i listan eller skriva eget värde. */
+/** Textfält med förslag – välj i listan eller skriv eget. */
 @Composable
-private fun Choice(label: String, value: String, options: List<String>, help: String? = null, onChange: (String) -> Unit) {
+private fun ChoiceRow(label: String, value: String, options: List<String>, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedTextField(
-            value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
-            supportingText = help?.let { { Text(it) } },
-            trailingIcon = { IconButton(onClick = { open = true }) { Icon(Icons.Default.ArrowDropDown, "Välj") } },
-            modifier = Modifier.fillMaxWidth(),
+        GlassTextField(
+            value = value, onValueChange = onChange, label = label,
+            modifier = Modifier.padding(vertical = 8.dp),
+            trailing = { GlassIconButtonPlain(Icons.Default.ArrowDropDown, "Välj") { open = true } },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        GlassMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { onChange(o); open = false }) }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (key, label) ->
-            SegmentedButton(
-                selected = selected == key,
-                onClick = { onSelect(key) },
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-            ) { Text(label) }
-        }
+private fun ProviderRow(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+    Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = Glass.colors.text)
+        GlassSegmented(options, selected, onSelect)
     }
 }
