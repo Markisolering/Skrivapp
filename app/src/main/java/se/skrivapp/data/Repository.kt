@@ -226,6 +226,7 @@ class Repository(private val root: File) {
             appearance = "a woman in her forties with short silver hair, round glasses and a green cardigan",
             voice = "coral",
             colorIndex = 0,
+            gender = Gender.FEMALE,
         ),
         Character(
             name = "Viktor",
@@ -235,6 +236,7 @@ class Repository(private val root: File) {
             appearance = "a weathered old sea captain with a white beard, navy coat and captain's hat",
             voice = "onyx",
             colorIndex = 2,
+            gender = Gender.MALE,
         ),
     )
 }

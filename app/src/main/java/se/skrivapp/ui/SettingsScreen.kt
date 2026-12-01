@@ -107,8 +107,9 @@ fun SettingsScreen(back: () -> Unit) {
 
 @Composable
 private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Boolean, onUpdate: () -> Unit) {
-    GlassSection("Du") {
+    GlassSection("Du", footer = "Karaktärerna får veta ditt kön så att de pratar om dig på rätt sätt.") {
         FieldRow("Ditt namn i chattar", s.userName) { set(s.copy(userName = it)) }
+        GenderPicker(s.userGender) { set(s.copy(userGender = it)) }
     }
 
     GlassSection("Vem gör vad", footer = "Nycklar och modeller ställer du in under respektive flik.") {

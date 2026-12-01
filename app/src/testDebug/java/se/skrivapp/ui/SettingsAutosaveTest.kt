@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,7 +33,7 @@ class SettingsAutosaveTest {
         compose.setContent { SkrivTheme { SettingsScreen(back = { left = true }) } }
 
         // "OpenAI" finns både som flik och i raden för Text – den andra är Text-raden.
-        compose.onAllNodesWithText("OpenAI")[1].performClick()
+        compose.onAllNodesWithText("OpenAI")[1].performScrollTo().performClick()
         compose.onNodeWithContentDescription("Tillbaka").performClick()
 
         assertTrue(left)

@@ -20,6 +20,8 @@ data class Character(
     val colorIndex: Int = 0,
     /** Egen text-AI för karaktären ([Provider]), eller null för appens standard. */
     val chatProvider: String? = null,
+    /** Kön, se [Gender]. Tom = inte angivet. */
+    val gender: String = "",
 )
 
 @Serializable
@@ -111,6 +113,21 @@ data class Chat(
 )
 
 /** Leverantörer som kan väljas för de olika funktionerna. */
+/** Kön för karaktärer och för dig. */
+object Gender {
+    const val FEMALE = "female"
+    const val MALE = "male"
+    const val UNSPECIFIED = ""
+
+    /** Svenska, för prompten: "kvinna" / "man". */
+    fun swedish(g: String) = when (g) { FEMALE -> "kvinna"; MALE -> "man"; else -> "" }
+    fun pronounSv(g: String) = when (g) { FEMALE -> "hon"; MALE -> "han"; else -> "" }
+    /** Engelska, för bildprompter. */
+    fun english(g: String) = when (g) { FEMALE -> "a woman"; MALE -> "a man"; else -> "" }
+    /** Ex-Humans pronoun-fält. */
+    fun exHumanPronoun(g: String) = when (g) { FEMALE -> "she/her"; MALE -> "he/him"; else -> null }
+}
+
 /** Hur karaktärerna (och deras AI) reagerar på varandra i en gruppchatt. */
 object Interaction {
     /** Var för sig: svarar bara dig och ser inte de andras svar i samma omgång. */
@@ -161,6 +178,8 @@ object Provider {
 data class AppSettings(
     /** Vad karaktärerna kallar dig. */
     val userName: String = "Jag",
+    /** Ditt kön, se [Gender]. */
+    val userGender: String = "",
 
     // --- Vilken leverantör som används till vad ---
     val chatProvider: String = Provider.ANTHROPIC,

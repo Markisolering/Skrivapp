@@ -705,3 +705,20 @@ fun GlassCard(
         content = content,
     )
 }
+
+/** Val av kön: Kvinna / Man / Inte angivet. */
+@Composable
+fun GenderPicker(value: String, onChange: (String) -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Text("Kön", style = MaterialTheme.typography.labelMedium, color = Glass.colors.secondaryText,
+            modifier = Modifier.padding(start = 4.dp, bottom = 5.dp))
+        GlassSegmented(
+            listOf(
+                se.skrivapp.data.Gender.FEMALE to "Kvinna",
+                se.skrivapp.data.Gender.MALE to "Man",
+                se.skrivapp.data.Gender.UNSPECIFIED to "Inte angivet",
+            ),
+            value, onChange,
+        )
+    }
+}
