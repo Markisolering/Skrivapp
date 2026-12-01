@@ -9,6 +9,7 @@ Appen kan också generera bilder, videor och röster.
   Du kan generera ett porträtt med AI eller välja en egen bild.
 - **Gruppchattar**: välj vilka karaktärer som är med. Varje karaktär ser konversationen ur
   sitt eget perspektiv och reagerar på dig och på de andra.
+  - **Nämn ett namn** så svarar bara den: "Astrid, vad tycker du?" eller "@Viktor …". Utan namn svarar alla aktiva.
   - Tryck på en deltagare överst för att **låta den svara nu** eller **pausa/aktivera** den.
   - **Fortsätt** låter alla aktiva karaktärer prata vidare utan att du skriver något.
   - Slå av *Svara automatiskt* i menyn om du vill bestämma själv vem som svarar.
