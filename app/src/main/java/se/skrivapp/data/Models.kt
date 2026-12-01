@@ -33,6 +33,8 @@ data class Media(
     val prompt: String = "",
     /** Vilken AI som skapade bilden/videon. */
     val origin: Origin? = null,
+    /** Id för karaktärerna som finns med på bilden/videon. */
+    val people: List<String> = emptyList(),
 )
 
 /** Uppgift om vilken AI (leverantör och modell) som skapade något. */
@@ -98,6 +100,16 @@ data class Chat(
 )
 
 /** Leverantörer som kan väljas för de olika funktionerna. */
+/** Hur bild-AI:n får veta hur karaktärerna ser ut. */
+object Likeness {
+    /** Utseendebeskrivningen från karaktärskortet skickas med. */
+    const val DESCRIPTION = "description"
+    /** Den senaste bilden av karaktären (eller porträttet) används som förlaga. */
+    const val LATEST_IMAGE = "latest_image"
+    /** Chatt-AI:n skriver en uppdaterad beskrivning utifrån det senaste i chatten. */
+    const val CHAT_AI = "chat_ai"
+}
+
 object Provider {
     const val ANTHROPIC = "anthropic"
     const val OPENAI = "openai"
@@ -174,6 +186,10 @@ data class AppSettings(
     // --- Utseende ---
     /** Om deltagarraden under chattrubriken är utfälld. */
     val chatHeaderExpanded: Boolean = true,
+
+    // --- Bilder av karaktärer ---
+    /** Hur bild-AI:n får veta hur karaktärerna ser ut, se [Likeness]. */
+    val imageLikeness: String = Likeness.DESCRIPTION,
 )
 
 const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"

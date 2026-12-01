@@ -1,5 +1,16 @@
 package se.skrivapp.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import se.skrivapp.data.Likeness
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +124,29 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
             "Röst", s.ttsProvider,
             listOf(Provider.OPENAI to "OpenAI", Provider.ELEVENLABS to "ElevenLabs", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
         ) { set(s.copy(ttsProvider = it)) }
+    }
+
+    GlassSection(
+        "Hur bild-AI:n vet hur karaktärerna ser ut",
+        footer = "Gäller bilder och video med karaktärer – i chatten och i Studio. Karaktärer räknas som med på " +
+            "bilden när de nämns vid namn, väljs i Studio eller skickar en bild på sig själva.",
+    ) {
+        LikenessOption(
+            s.imageLikeness == Likeness.DESCRIPTION, "Beskrivningen (standard)",
+            "Utseendet från karaktärskortet skickas med i bildbeskrivningen.",
+        ) { set(s.copy(imageLikeness = Likeness.DESCRIPTION)) }
+        Hairline()
+        LikenessOption(
+            s.imageLikeness == Likeness.LATEST_IMAGE, "Senaste bilden",
+            "Den senaste bilden där karaktären är med (annars porträttet) används som förlaga, så att den ser " +
+                "likadan ut som förra gången – även om bilden gjordes av en annan AI.",
+        ) { set(s.copy(imageLikeness = Likeness.LATEST_IMAGE)) }
+        Hairline()
+        LikenessOption(
+            s.imageLikeness == Likeness.CHAT_AI, "Chatt-AI:n beskriver",
+            "Chatt-AI:n läser det senaste i chatten och skriver en uppdaterad beskrivning (kläder, frisyr, plats …) " +
+                "som skickas till bild-AI:n. Bra när du använder olika AI för text och bild.",
+        ) { set(s.copy(imageLikeness = Likeness.CHAT_AI)) }
     }
 
     if (s.ttsProvider == Provider.ELEVENLABS) {
@@ -270,6 +304,34 @@ private fun ExHumanTab(s: AppSettings, set: (AppSettings) -> Unit) {
 }
 
 // ---------------------------------------------------------------------------- byggstenar
+
+@Composable
+private fun LikenessOption(selected: Boolean, title: String, help: String, onClick: () -> Unit) {
+    val g = Glass.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = g.text)
+            Text(help, style = MaterialTheme.typography.bodySmall, color = g.secondaryText)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (selected) g.accent else Color.Transparent)
+                .border(1.5.dp, if (selected) g.accent else g.secondaryText.copy(alpha = 0.5f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+    }
+}
 
 /** Modellfält med knapp som hämtar de modeller kontot har tillgång till. */
 @Composable

@@ -88,12 +88,6 @@ fun StudioScreen(back: () -> Unit) {
     // Vilken AI som används just nu (uppdateras när inställningarna ändras).
     val target = remember(type, settings) { application.ai.mediaTarget(type) }
 
-    fun fullPrompt(): String {
-        val looks = characters.filter { it.id in withCharacters }
-            .joinToString("; ") { c -> "${c.name}: ${c.appearance.ifBlank { c.persona.take(150) }}" }
-        return listOf(prompt.trim(), looks.takeIf { it.isNotBlank() }?.let { "Characters: $it" })
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(". ")
-    }
 
     GlassScaffold(title = "Studio", onBack = back, snackbar = snackbar) { padding ->
         LazyVerticalGrid(
@@ -137,12 +131,7 @@ fun StudioScreen(back: () -> Unit) {
                             icon = Icons.Default.AutoAwesome, prominent = true,
                             enabled = prompt.isNotBlank() || withCharacters.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                // Porträtt för första valda karaktären (Ex-Human använder det för att få personen lik).
-                                val face = characters.firstOrNull { it.id in withCharacters && it.avatarPath != null }
-                                    ?.avatarPath?.let { File(it) }
-                                studio.generate(type, fullPrompt(), identity = face)
-                            },
+                            onClick = { studio.generate(type, prompt.trim(), withCharacters.toList()) },
                         )
                     }
                 }

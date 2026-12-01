@@ -107,7 +107,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
         error?.let {
             val r = snackbar.showSnackbar(it, actionLabel = if ("Inställningar" in it) "Öppna" else null)
             if (r == SnackbarResult.ActionPerformed) openSettings()
-            vm.error.value = null
+            vm.clearError()
         }
     }
 

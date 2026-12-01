@@ -12,7 +12,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -110,6 +112,38 @@ class OpenAiMediaClient(
                 .requireOk("Nedladdning av bild").use { it.body!!.bytes() }
             else -> throw AiException("Bild-API:t returnerade varken b64_json eller url.")
         }
+    }
+
+    /**
+     * Bild med referensbilder (POST /images/edits) – bildmodellen använder bilderna
+     * som förlaga, t.ex. för att en karaktär ska se likadan ut som förra gången.
+     */
+    suspend fun imageWithReferences(
+        model: String,
+        prompt: String,
+        size: String,
+        references: List<java.io.File>,
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("model", model)
+            .addFormDataPart("prompt", prompt)
+            .apply {
+                if (size.isNotBlank() && size != "auto") addFormDataPart("size", size)
+                references.forEach { f ->
+                    val type = if (f.extension.lowercase() in listOf("jpg", "jpeg")) "image/jpeg" else "image/png"
+                    addFormDataPart("image[]", f.name, f.asRequestBody(type.toMediaType()))
+                }
+            }
+            .build()
+        val obj = http.newCall(req("/images/edits").post(form).build()).execute()
+            .requireOk("Bildgenerering med förlaga", model).use { json.parseToJsonElement(it.body!!.string()).jsonObject }
+        val first = obj["data"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?: throw AiException("Bild-API:t returnerade ingen bild.")
+        first["b64_json"]?.jsonPrimitive?.contentOrNull?.let { Base64.getDecoder().decode(it) }
+            ?: first["url"]?.jsonPrimitive?.contentOrNull?.let { url ->
+                http.newCall(Request.Builder().url(url).build()).execute().requireOk("Nedladdning av bild").use { it.body!!.bytes() }
+            }
+            ?: throw AiException("Bild-API:t returnerade varken b64_json eller url.")
     }
 
     /** Text till tal. Returnerar MP3. */

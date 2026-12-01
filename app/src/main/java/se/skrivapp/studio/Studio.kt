@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import se.skrivapp.ai.AiService
+import se.skrivapp.background.BackgroundWork
 import se.skrivapp.data.Media
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Repository
@@ -29,8 +30,8 @@ data class StudioJob(
     val prompt: String,
     val status: String,
     val error: String? = null,
-    /** Porträtt som personen på bilden ska likna (Ex-Human). */
-    val identityPath: String? = null,
+    /** Karaktärer som ska vara med på bilden. */
+    val peopleIds: List<String> = emptyList(),
     /** Bild som ska animeras till video. */
     val sourcePath: String? = null,
 )
@@ -39,30 +40,39 @@ data class StudioJob(
  * Bild- och videogenerering fristående från chattarna. Jobben körs i appens
  * egen scope, så de fortsätter även om man lämnar Studio-skärmen.
  */
-class Studio(private val repo: Repository, private val ai: AiService) {
+class Studio(private val repo: Repository, private val ai: AiService, private val work: BackgroundWork) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val running = mutableMapOf<String, Job>()
 
     val jobs = MutableStateFlow<List<StudioJob>>(emptyList())
 
-    fun generate(type: MediaType, prompt: String, identity: File? = null, source: File? = null) {
+    fun generate(type: MediaType, prompt: String, peopleIds: List<String> = emptyList(), source: File? = null) {
         val job = StudioJob(
             type = type,
             prompt = prompt,
             status = if (type == MediaType.IMAGE) "Genererar bild…" else "Genererar video… (kan ta några minuter)",
-            identityPath = identity?.absolutePath,
+            peopleIds = peopleIds,
             sourcePath = source?.absolutePath,
         )
         jobs.update { listOf(job) + it }
+        val what = if (type == MediaType.IMAGE) "bild" else "video"
+        val token = work.begin("Skapar $what i Studio…")
         running[job.id] = scope.launch {
+            var done: String? = null
             try {
+                // Lägg till hur de valda karaktärerna ser ut (enligt inställningen för likhet).
+                val people = peopleIds.mapNotNull { repo.character(it) }
+                val prepared = ai.prepareImage(prompt, chat = null, extraPeople = people)
                 val gen = when (type) {
-                    MediaType.IMAGE -> ai.generateImage(prompt, identity)
-                    MediaType.VIDEO -> ai.generateVideo(prompt, source, identity) { p -> setStatus(job.id, p) }
+                    MediaType.IMAGE -> ai.generateImage(prepared.prompt, references = prepared.references)
+                    MediaType.VIDEO -> ai.generateVideo(prepared.prompt, source, prepared.references) { p ->
+                        setStatus(job.id, p); work.update(p)
+                    }
                 }
-                repo.addStudioItem(StudioItem(media = Media(type, gen.file.absolutePath, prompt, gen.origin)))
+                repo.addStudioItem(StudioItem(media = Media(type, gen.file.absolutePath, prompt, gen.origin, prepared.people)))
                 jobs.update { list -> list.filterNot { it.id == job.id } }
+                done = "Din $what i Studio är klar"
             } catch (e: CancellationException) {
                 jobs.update { list -> list.filterNot { it.id == job.id } }
                 throw e
@@ -70,8 +80,10 @@ class Studio(private val repo: Repository, private val ai: AiService) {
                 jobs.update { list ->
                     list.map { if (it.id == job.id) it.copy(error = e.message ?: "Något gick fel", status = "Misslyckades") else it }
                 }
+                done = "Studio: $what misslyckades"
             } finally {
                 running.remove(job.id)
+                work.end(token, done)
             }
         }
     }
@@ -87,7 +99,7 @@ class Studio(private val repo: Repository, private val ai: AiService) {
 
     fun retry(job: StudioJob) {
         dismiss(job.id)
-        generate(job.type, job.prompt, job.identityPath?.let(::File), job.sourcePath?.let(::File))
+        generate(job.type, job.prompt, job.peopleIds, job.sourcePath?.let(::File))
     }
 
     /** Gör en video av en bild i galleriet. */

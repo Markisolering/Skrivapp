@@ -1,0 +1,278 @@
+package se.skrivapp.chat
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import se.skrivapp.ai.AiException
+import se.skrivapp.ai.AiService
+import se.skrivapp.ai.ImageTag
+import se.skrivapp.background.BackgroundWork
+import se.skrivapp.data.Chat
+import se.skrivapp.data.Media
+import se.skrivapp.data.MediaType
+import se.skrivapp.data.Message
+import se.skrivapp.data.Repository
+import se.skrivapp.data.Sender
+import se.skrivapp.ui.AudioPlayer
+import java.io.File
+
+/**
+ * Kör allt som tar tid i chattarna: svar, bilder, video och röst.
+ *
+ * Lever i appen (inte i en skärm), så arbetet fortsätter när man lämnar chatten
+ * eller appen. [BackgroundWork] håller appen vid liv med en förgrundstjänst.
+ */
+class ChatEngine(
+    private val repo: Repository,
+    private val ai: AiService,
+    private val work: BackgroundWork,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val jobs = mutableMapOf<String, Job>()
+
+    /** Vad som pågår per chatt, t.ex. "Astrid skriver…". */
+    val status = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Senaste fel per chatt (visas och rensas av chattskärmen). */
+    val errors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val playingMessageId = MutableStateFlow<String?>(null)
+
+    fun isBusy(chatId: String) = jobs[chatId]?.isActive == true
+
+    private fun setStatus(chatId: String, text: String?) {
+        status.update { if (text == null) it - chatId else it + (chatId to text) }
+        if (text != null) work.update(text)
+    }
+
+    fun setError(chatId: String, text: String?) =
+        errors.update { if (text == null) it - chatId else it + (chatId to text) }
+
+    private fun current(chatId: String): Chat? = repo.chat(chatId)
+    private fun title(chatId: String) = current(chatId)?.title?.ifBlank { "chatten" } ?: "chatten"
+
+    private fun addMessage(chatId: String, m: Message, persist: Boolean = true) {
+        repo.updateChat(chatId, persist) { it.copy(messages = it.messages + m, updatedAt = System.currentTimeMillis()) }
+        repo.touchAndSort()
+    }
+
+    private fun updateMessage(chatId: String, id: String, persist: Boolean = true, f: (Message) -> Message) {
+        repo.updateChat(chatId, persist) { c -> c.copy(messages = c.messages.map { if (it.id == id) f(it) else it }) }
+    }
+
+    /**
+     * Startar ett jobb för chatten. [doneText] blir en notis om appen ligger i bakgrunden
+     * när jobbet är klart.
+     */
+    private fun launch(chatId: String, label: String, doneText: (() -> String?)? = null, block: suspend () -> Unit) {
+        if (isBusy(chatId)) return
+        val token = work.begin(label)
+        jobs[chatId] = scope.launch {
+            var done: String? = null
+            try {
+                block()
+                done = doneText?.invoke()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiException) {
+                setError(chatId, e.message)
+                done = "Något gick fel i ${title(chatId)}: ${e.message}"
+            } catch (e: Exception) {
+                setError(chatId, "Fel: ${e.message ?: e.javaClass.simpleName}")
+                done = "Något gick fel i ${title(chatId)}."
+            } finally {
+                setStatus(chatId, null)
+                // Avsluta ev. halvfärdiga meddelanden.
+                repo.updateChat(chatId) { c ->
+                    c.copy(messages = c.messages.mapNotNull { m ->
+                        when {
+                            !m.pending -> m
+                            m.text.isBlank() && m.media == null -> null
+                            else -> m.copy(pending = false)
+                        }
+                    })
+                }
+                jobs.remove(chatId)
+                work.end(token, done, chatId)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ meddelanden
+
+    fun send(chatId: String, text: String) {
+        val chat = current(chatId) ?: return
+        if (text.isNotBlank()) addMessage(chatId, Message(sender = Sender.USER, text = text.trim()))
+        if (chat.autoReply) runRound(chatId)
+    }
+
+    /** Alla aktiva karaktärer svarar i tur och ordning. */
+    fun runRound(chatId: String) = launch(chatId, "Karaktärerna svarar…", { "Nya svar i ${title(chatId)}" }) {
+        val chat = current(chatId) ?: return@launch
+        val speakers = chat.participantIds.filter { it in chat.activeIds }
+        if (speakers.isEmpty()) {
+            setError(chatId, "Ingen aktiv karaktär. Tryck på en deltagare överst för att aktivera.")
+            return@launch
+        }
+        for (id in speakers) replyAs(chatId, id)
+    }
+
+    /** Låt en specifik karaktär svara. */
+    fun askCharacter(chatId: String, characterId: String) {
+        val name = repo.character(characterId)?.name ?: "Karaktären"
+        launch(chatId, "$name svarar…", { "$name har svarat i ${title(chatId)}" }) { replyAs(chatId, characterId) }
+    }
+
+    private suspend fun replyAs(chatId: String, characterId: String) {
+        val speaker = repo.character(characterId) ?: return
+        val chat = current(chatId) ?: return
+        setStatus(chatId, "${speaker.name} skriver…")
+        val msg = Message(sender = Sender.CHARACTER, characterId = speaker.id, pending = true)
+        addMessage(chatId, msg, persist = false)
+
+        val sb = StringBuilder()
+        val result = ai.reply(chat, speaker) { delta ->
+            sb.append(delta)
+            updateMessage(chatId, msg.id, persist = false) { it.copy(text = ImageTag.visible(sb.toString())) }
+        }
+        // Karaktären kan be om en bild med "[BILD: …]" i sin replik.
+        val imagePrompt = ImageTag.prompt(result.text)?.takeIf { current(chatId)?.allowImages != false }
+        val replyText = ImageTag.strip(result.text)
+        val finalText = when {
+            replyText.isNotBlank() -> replyText
+            imagePrompt != null -> ""
+            result.refused -> "(Svaret stoppades av modellens säkerhetsfilter.)"
+            else -> "…"
+        }
+        updateMessage(chatId, msg.id) {
+            it.copy(
+                text = finalText,
+                pending = imagePrompt != null && finalText.isBlank(),
+                error = result.refused && result.text.isBlank(),
+                origin = result.origin,
+            )
+        }
+
+        if (imagePrompt != null) {
+            setStatus(chatId, "${speaker.name} skickar en bild…")
+            try {
+                val prepared = ai.prepareImage(imagePrompt, current(chatId), sender = speaker)
+                val gen = ai.generateImage(prepared.prompt, references = prepared.references)
+                updateMessage(chatId, msg.id) {
+                    it.copy(
+                        pending = false,
+                        media = Media(MediaType.IMAGE, gen.file.absolutePath, imagePrompt, gen.origin, prepared.people),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateMessage(chatId, msg.id) { it.copy(pending = false, text = it.text.ifBlank { "(Bilden kunde inte skapas.)" }) }
+                setError(chatId, "${speaker.name} kunde inte skicka bilden: ${e.message}")
+            }
+        }
+
+        // Ex-Human kan svara med en bild direkt (på karaktären själv).
+        result.image?.let { img ->
+            updateMessage(chatId, msg.id) {
+                it.copy(media = Media(MediaType.IMAGE, img.file.absolutePath, result.imagePrompt.orEmpty(), img.origin, listOf(speaker.id)))
+            }
+        }
+
+        if (current(chatId)?.autoSpeak == true && result.text.isNotBlank()) {
+            setStatus(chatId, "${speaker.name} pratar…")
+            speakInternal(chatId, msg.id, waitForEnd = true)
+        }
+    }
+
+    fun regenerate(chatId: String, messageId: String) {
+        val m = current(chatId)?.messages?.firstOrNull { it.id == messageId } ?: return
+        val charId = m.characterId ?: return
+        repo.updateChat(chatId) { c -> c.copy(messages = c.messages.filterNot { it.id == messageId }) }
+        askCharacter(chatId, charId)
+    }
+
+    fun stop(chatId: String) {
+        jobs[chatId]?.cancel()
+        AudioPlayer.stop()
+        playingMessageId.value = null
+    }
+
+    // ------------------------------------------------------------ röst
+
+    fun speak(chatId: String, messageId: String) {
+        if (playingMessageId.value == messageId) {
+            AudioPlayer.stop(); playingMessageId.value = null; return
+        }
+        launch(chatId, "Skapar röst…") {
+            setStatus(chatId, "Skapar röst…")
+            speakInternal(chatId, messageId, waitForEnd = false)
+        }
+    }
+
+    private suspend fun speakInternal(chatId: String, messageId: String, waitForEnd: Boolean) {
+        val m = current(chatId)?.messages?.firstOrNull { it.id == messageId } ?: return
+        if (m.text.isBlank()) return
+        val path = m.audioPath?.takeIf { File(it).exists() } ?: run {
+            val gen = ai.speak(repo.character(m.characterId), stripActions(m.text))
+            updateMessage(chatId, messageId) { it.copy(audioPath = gen.file.absolutePath, audioOrigin = gen.origin) }
+            gen.file.absolutePath
+        }
+        playingMessageId.value = messageId
+        if (waitForEnd) {
+            try {
+                AudioPlayer.playAndWait(path)
+            } finally {
+                playingMessageId.value = null
+            }
+        } else {
+            AudioPlayer.play(path) { playingMessageId.value = null }
+        }
+    }
+
+    /** Tar bort *handlingar* så att de inte läses upp. */
+    private fun stripActions(text: String) =
+        text.replace(Regex("\\*[^*]+\\*"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { text }
+
+    // ------------------------------------------------------------ bild & video
+
+    /**
+     * Genererar en bild eller video och lägger den i chatten.
+     * @param prompt egen prompt, eller tom för att låta AI:n beskriva scenen.
+     * @param senderId karaktär som "skickar" mediet, eller null för dig själv.
+     */
+    fun generateMedia(chatId: String, type: MediaType, prompt: String, senderId: String?) {
+        val what = if (type == MediaType.IMAGE) "bild" else "video"
+        launch(chatId, "Skapar $what…", { "Din $what i ${title(chatId)} är klar" }) {
+            val chat = current(chatId) ?: return@launch
+            val basePrompt = prompt.trim().ifBlank {
+                setStatus(chatId, "Beskriver scenen…")
+                ai.scenePrompt(chat, forVideo = type == MediaType.VIDEO)
+            }
+            val sender = senderId?.let { repo.character(it) }
+            setStatus(chatId, "Förbereder $what…")
+            val prepared = ai.prepareImage(basePrompt, chat, sender = sender)
+            val gen = when (type) {
+                MediaType.IMAGE -> {
+                    setStatus(chatId, "Genererar bild…")
+                    ai.generateImage(prepared.prompt, references = prepared.references)
+                }
+                MediaType.VIDEO -> {
+                    setStatus(chatId, "Genererar video… (kan ta några minuter)")
+                    ai.generateVideo(prepared.prompt, references = prepared.references) { p -> setStatus(chatId, p) }
+                }
+            }
+            addMessage(
+                chatId,
+                Message(
+                    sender = if (senderId == null) Sender.USER else Sender.CHARACTER,
+                    characterId = senderId,
+                    media = Media(type, gen.file.absolutePath, basePrompt, gen.origin, prepared.people),
+                ),
+            )
+        }
+    }
+}

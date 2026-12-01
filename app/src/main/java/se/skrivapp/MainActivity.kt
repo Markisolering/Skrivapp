@@ -1,6 +1,15 @@
 package se.skrivapp
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import se.skrivapp.background.BackgroundWork
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,16 +26,38 @@ import se.skrivapp.ui.StudioScreen
 import se.skrivapp.ui.theme.SkrivTheme
 
 class MainActivity : ComponentActivity() {
+    /** Chatt att öppna (t.ex. från en "klart"-notis). */
+    private val openChat = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { SkrivTheme { AppNav() } }
+        openChat.value = intent?.getStringExtra(BackgroundWork.EXTRA_CHAT)
+        // Notiser behövs för att visa att bilder/video skapas i bakgrunden (Android 13+).
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                .launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        setContent { SkrivTheme { AppNav(openChat) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(BackgroundWork.EXTRA_CHAT)?.let { openChat.value = it }
     }
 }
 
 @Composable
-private fun AppNav() {
+private fun AppNav(openChat: MutableState<String?>) {
     val nav = rememberNavController()
+    LaunchedEffect(openChat.value) {
+        openChat.value?.let { id ->
+            openChat.value = null
+            nav.navigate("chat/$id") { launchSingleTop = true }
+        }
+    }
     NavHost(navController = nav, startDestination = "chats") {
         composable("chats") {
             ChatListScreen(

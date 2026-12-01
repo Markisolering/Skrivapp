@@ -21,6 +21,11 @@ Appen kan också generera bilder, videor och röster.
   den** (leverantör och modell), och för att kopiera, redigera, radera eller generera ett nytt svar.
 - **Karaktärerna kan skicka bilder**: be om en bild i chatten ("skicka en bild på…"), så skriver
   karaktären en bildbeskrivning som appen gör om till en riktig bild med din bildtjänst.
+- **Hur karaktärerna ser ut på bilder** (Inställningar → Allmänt): *Beskrivningen* (standard) skickar
+  utseendet från karaktärskortet, *Senaste bilden* använder senaste bilden av karaktären (eller porträttet)
+  som förlaga, och *Chatt-AI:n beskriver* låter chatt-AI:n skriva en uppdaterad beskrivning utifrån chatten.
+- **Arbetar i bakgrunden**: svar, bilder och video fortsätter när du lämnar appen (med en notis), och du
+  får en notis när de är klara.
 - **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
   karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
   den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.
