@@ -171,6 +171,8 @@ object Provider {
     /** "Ospecificerad AI": valfritt API i OpenAI-format. */
     const val CUSTOM = "custom"
     const val EXHUMAN = "exhuman"
+    /** Grok (xAI). */
+    const val GROK = "grok"
     const val ELEVENLABS = "elevenlabs"
 }
 
@@ -213,6 +215,13 @@ data class AppSettings(
     val customImageModel: String = "",
     val customTtsModel: String = "",
     val customVideoModel: String = "",
+
+    // --- Grok (xAI) ---
+    val grokApiKey: String = "",
+    val grokBaseUrl: String = "https://api.x.ai/v1",
+    val grokChatModel: String = "grok-4.7",
+    val grokImageModel: String = "grok-imagine-image",
+    val grokVideoModel: String = "grok-imagine-video-1.5",
 
     // --- Ex-Human ---
     val exHumanApiKey: String = "",

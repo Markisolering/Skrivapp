@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,7 +34,8 @@ class SettingsAutosaveTest {
         compose.setContent { SkrivTheme { SettingsScreen(back = { left = true }) } }
 
         // "OpenAI" finns både som flik och i raden för Text – den andra är Text-raden.
-        compose.onAllNodesWithText("OpenAI")[1].performScrollTo().performClick()
+        // Klickhändelsen anropas direkt: i testets lilla fönster ligger raden utanför skärmen.
+        compose.onAllNodesWithText("OpenAI")[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.onNodeWithContentDescription("Tillbaka").performClick()
 
         assertTrue(left)

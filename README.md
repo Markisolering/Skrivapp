@@ -39,13 +39,14 @@ Appen kan också generera bilder, videor och röster.
 
 ## API:er som stöds
 
-Under **Inställningar** finns en flik per leverantör: **Allmänt · OpenAI · Anthropic · Egen AI · Ex-Human**.
+Under **Inställningar** finns en flik per leverantör: **Allmänt · OpenAI · Anthropic · Grok · Egen AI · Ex-Human**.
 Under *Allmänt → Vem gör vad* väljer du vilken leverantör som sköter text, bild, video och röst.
 
 | Flik | Används till |
 |---|---|
 | **Anthropic** | Text med Claude (officiell SDK). Standard: `claude-opus-5-5`, effort `low`. |
 | **OpenAI** | Text, bild (`gpt-image-2.5-flare`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). Tryck **Hämta mina modeller** för att välja bland kontots modeller. Om en modell pensioneras byter appen automatiskt till en tillgänglig och sparar valet. |
+| **Grok** (xAI) | Text (`/chat/completions`, OpenAI-kompatibelt), bild (`/images/generations`) och video (`/videos/generations` + `GET /videos/{request_id}`). Bas-URL `https://api.x.ai/v1`. Finns en modell inte längre väljer appen automatiskt en tillgänglig; *Hämta mina modeller* visar kontots modeller. |
 | **Egen AI** | "Ospecificerad AI": valfri tjänst med OpenAI-kompatibelt API (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, Ollama …). Egen bas-URL, nyckel och modeller för text, bild, röst och video. |
 | **Ex-Human** | Text (`/chatbot/v3/response`, modell `roleplay`/`realistic_chat`), bild (`/image/v1/generate_avatar`, eller `generate_gallery_image` med karaktärens porträtt så att personen känns igen), video (`/animations/v3/jobs` – en bild animeras med ljud) och röst (`/tts/v1/generate_speech`). Be om en bild i chatten så skickar karaktären en. **Spicy-läge (18+)** styr `allow_nsfw`/`nsfw_policy`. |
 | ElevenLabs | Röst (väljs under Allmänt). |

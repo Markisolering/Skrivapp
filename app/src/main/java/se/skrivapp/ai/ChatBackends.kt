@@ -184,7 +184,11 @@ class OpenAiCompatibleBackend(
         val ctx = coroutineContext
         http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw AiException("Chatt-API svarade ${resp.code}: ${resp.body?.string()?.take(400)}")
+                val err = resp.body?.string()?.take(400).orEmpty()
+                if ((resp.code == 400 || resp.code == 404) && looksLikeMissingModel(err)) {
+                    throw ModelNotFoundException(model, "Chattmodellen \"$model\" finns inte hos leverantören.")
+                }
+                throw AiException("Chatt-API svarade ${resp.code}: $err")
             }
             val source = resp.body!!.source()
             while (!source.exhausted()) {
