@@ -148,13 +148,16 @@ data class AppSettings(
     val exHumanBaseUrl: String = "https://api.exh.ai",
     /** Låt Ex-Human-karaktärer skicka bilder i sina svar (om API:t returnerar det). */
     val exHumanImages: Boolean = true,
-    /** Spicy-läge (18+): skickar [exHumanSpicyJson] med i varje anrop. */
+    /** Spicy-läge (18+): allow_nsfw i chatt och bilder hos Ex-Human. */
     val exHumanSpicy: Boolean = false,
-    /**
-     * Fält som slås ihop med anropet när spicy-läget är på. Ex-Humans exakta
-     * parameter är inte publikt dokumenterad, så den kan ändras i Inställningar.
-     */
-    val exHumanSpicyJson: String = DEFAULT_SPICY_JSON,
+    /** Textmodell: "roleplay" eller "realistic_chat". */
+    val exHumanChatModel: String = "roleplay",
+    /** Bildmodell: "persona-2" eller "persona-3". */
+    val exHumanImageModel: String = "persona-2",
+    /** Bildstil: "realistic", "anime" eller tomt för automatiskt. */
+    val exHumanImageStyle: String = "",
+    /** Videomodell (animering): "aura" (480p) eller "aura_pro" (720p). */
+    val exHumanAnimationModel: String = "aura",
 
     // --- ElevenLabs ---
     val elevenLabsApiKey: String = "",
@@ -172,7 +175,6 @@ const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"
 /** Modeller som pensionerats hos OpenAI och byts ut automatiskt vid start. */
 val RETIRED_MODELS = mapOf("gpt-image-1" to DEFAULT_IMAGE_MODEL, "dall-e-2" to DEFAULT_IMAGE_MODEL, "dall-e-3" to DEFAULT_IMAGE_MODEL)
 
-const val DEFAULT_SPICY_JSON = """{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}"""
 
 val OPENAI_VOICES = listOf(
     "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse",

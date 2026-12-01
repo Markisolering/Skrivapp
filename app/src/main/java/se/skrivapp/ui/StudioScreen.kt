@@ -137,7 +137,12 @@ fun StudioScreen(back: () -> Unit) {
                             icon = Icons.Default.AutoAwesome, prominent = true,
                             enabled = prompt.isNotBlank() || withCharacters.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { studio.generate(type, fullPrompt()) },
+                            onClick = {
+                                // Porträtt för första valda karaktären (Ex-Human använder det för att få personen lik).
+                                val face = characters.firstOrNull { it.id in withCharacters && it.avatarPath != null }
+                                    ?.avatarPath?.let { File(it) }
+                                studio.generate(type, fullPrompt(), identity = face)
+                            },
                         )
                     }
                 }
@@ -180,6 +185,7 @@ fun StudioScreen(back: () -> Unit) {
             item,
             onDismiss = { info = null },
             onReuse = { prompt = item.media.prompt; type = item.media.type; withCharacters.clear(); info = null },
+            onAnimate = { studio.animate(item, prompt); info = null },
             onDelete = { application.repo.deleteStudioItem(item.id); info = null },
             snackbar = snackbar,
         )
@@ -249,6 +255,7 @@ private fun StudioItemDialog(
     item: StudioItem,
     onDismiss: () -> Unit,
     onReuse: () -> Unit,
+    onAnimate: () -> Unit,
     onDelete: () -> Unit,
     snackbar: SnackbarHostState,
 ) {
@@ -271,6 +278,10 @@ private fun StudioItemDialog(
                 Column(Modifier.glass(g, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp)) {
                     DialogAction("Använd prompten igen") { onReuse() }
                     Hairline()
+                    if (item.media.type == MediaType.IMAGE) {
+                        DialogAction("Gör en video av bilden") { onAnimate() }
+                        Hairline()
+                    }
                     DialogAction("Spara i telefonens galleri") {
                         scope.launch {
                             val msg = runCatching { Studio.saveToGallery(context, File(item.media.path), item.media.type) }
