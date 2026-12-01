@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -14,6 +15,7 @@ import se.skrivapp.ai.ImageTag
 import se.skrivapp.background.BackgroundWork
 import se.skrivapp.data.Chat
 import se.skrivapp.data.Interaction
+import se.skrivapp.data.Pace
 import se.skrivapp.data.Media
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
@@ -71,7 +73,8 @@ class ChatEngine(
     private fun launch(chatId: String, label: String, doneText: (() -> String?)? = null, block: suspend () -> Unit) {
         if (isBusy(chatId)) return
         val token = work.begin(label)
-        jobs[chatId] = scope.launch {
+        var self: Job? = null
+        self = scope.launch {
             var done: String? = null
             try {
                 block()
@@ -96,16 +99,20 @@ class ChatEngine(
                         }
                     })
                 }
-                jobs.remove(chatId)
+                // Ta bara bort jobbet om det fortfarande är vårt (ett nytt kan redan ha startat).
+                if (jobs[chatId] === self) jobs.remove(chatId)
                 work.end(token, done, chatId)
             }
         }
+        jobs[chatId] = self
     }
 
     // ------------------------------------------------------------ meddelanden
 
     fun send(chatId: String, text: String) {
         val chat = current(chatId) ?: return
+        // Pratar karaktärerna med varandra avbryts samtalet när du skriver – de svarar dig i stället.
+        if (chatId in conversing.value) stop(chatId)
         if (text.isNotBlank()) addMessage(chatId, Message(sender = Sender.USER, text = text.trim()))
         if (!chat.autoReply) return
         // Nämner du någon vid namn svarar bara den/de (även om de är pausade).
@@ -132,11 +139,53 @@ class ChatEngine(
             // Läget "Pratar med varandra": fortsätt några rundor sinsemellan.
             val settings = repo.settings.value
             if (conversation && speakers.size > 1 && settings.characterInteraction == Interaction.CONVERSATION) {
-                repeat(settings.conversationRounds.coerceIn(1, 3)) {
-                    for (id in speakers) replyAs(chatId, id)
-                }
+                converse(chatId, speakers, settings.conversationRounds.coerceIn(1, 3))
             }
         }
+
+    /** Karaktärer som pratar med varandra just nu (per chatt) – styr start/stopp-knappen. */
+    val conversing = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * Start-knappen: karaktärerna pratar med varandra utan att du skriver något,
+     * tills du trycker stopp (högst [MAX_CONVERSATION_ROUNDS] rundor).
+     */
+    fun startConversation(chatId: String) {
+        val chat = current(chatId) ?: return
+        val speakers = chat.participantIds.filter { it in chat.activeIds }
+        if (speakers.size < 2) {
+            setError(chatId, "Minst två aktiva karaktärer behövs för att de ska prata med varandra.")
+            return
+        }
+        launch(chatId, "Karaktärerna pratar med varandra…", { "Karaktärerna har pratat klart i ${title(chatId)}" }) {
+            converse(chatId, speakers, MAX_CONVERSATION_ROUNDS, pauseFirst = false)
+        }
+    }
+
+    /** Rundor där karaktärerna svarar varandra i lugnt tempo. */
+    private suspend fun converse(chatId: String, speakers: List<String>, rounds: Int, pauseFirst: Boolean = true) {
+        conversing.update { it + chatId }
+        try {
+            var first = true
+            repeat(rounds) {
+                for (id in speakers) {
+                    if (!first || pauseFirst) pauseBefore(chatId, id)
+                    first = false
+                    replyAs(chatId, id)
+                }
+            }
+        } finally {
+            conversing.update { it - chatId }
+        }
+    }
+
+    /** Paus före nästa replik, som om karaktären läste och funderade. */
+    private suspend fun pauseBefore(chatId: String, characterId: String) {
+        val name = repo.character(characterId)?.name ?: return
+        val previous = current(chatId)?.messages?.lastOrNull()?.text?.length ?: 0
+        setStatus(chatId, "$name funderar…")
+        delay(Pace.delayMillis(repo.settings.value.conversationPace, previous))
+    }
 
     /** Låt en specifik karaktär svara. */
     fun askCharacter(chatId: String, characterId: String) {
@@ -246,6 +295,9 @@ class ChatEngine(
         alreadyPictured(current(chatId)?.messages.orEmpty(), exceptId, people)
 
     companion object {
+        /** Högsta antal rundor när du trycker start (så att det inte pågår i evighet). */
+        const val MAX_CONVERSATION_ROUNDS = 10
+
         /** Ren funktion (testbar): är alla [people] redan med på en bild sedan ditt senaste meddelande? */
         fun alreadyPictured(messages: List<Message>, exceptId: String, people: List<String>): Boolean {
             if (people.isEmpty()) return false
@@ -266,7 +318,8 @@ class ChatEngine(
     }
 
     fun stop(chatId: String) {
-        jobs[chatId]?.cancel()
+        jobs.remove(chatId)?.cancel()
+        conversing.update { it - chatId }
         AudioPlayer.stop()
         playingMessageId.value = null
     }

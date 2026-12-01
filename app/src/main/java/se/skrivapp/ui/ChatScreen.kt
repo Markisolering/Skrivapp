@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SpeakerNotesOff
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -97,6 +98,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     val textAi by vm.textAi.collectAsState()
     val mixedAi by vm.mixedAi.collectAsState()
     val conversationOn by vm.conversationOn.collectAsState()
+    val conversing by vm.conversing.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -128,6 +130,17 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
         subtitle = status ?: (participants.joinToString(", ") { it.name } + " · " + textAi),
         onBack = back,
         actions = {
+            // Start/stopp för AI-samtal (när "Pratar med varandra" är på).
+            if (conversationOn && participants.size > 1) {
+                if (conversing) {
+                    GlassIconButton(Icons.Default.Stop, "Stoppa samtalet", vm::stop, tint = Glass.colors.danger)
+                } else {
+                    GlassIconButton(
+                        Icons.Default.PlayArrow, "Låt dem prata med varandra", vm::startConversation,
+                        tint = Glass.colors.accent, enabled = !busy,
+                    )
+                }
+            }
             Box {
                 GlassIconButton(Icons.Default.MoreHoriz, "Meny", { menuOpen = true })
                 GlassMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -255,7 +268,7 @@ private fun ParticipantBar(
                 })
             } else {
                 GlassPill("Fortsätt", selected = false, onClick = onRound, leading = {
-                    Icon(Icons.Default.PlayArrow, null, tint = g.accent, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.SkipNext, null, tint = g.accent, modifier = Modifier.size(20.dp))
                 })
             }
         }
