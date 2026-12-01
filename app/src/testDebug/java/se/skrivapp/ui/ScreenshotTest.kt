@@ -57,7 +57,7 @@ class ScreenshotTest {
             participantIds = chars.map { it.id },
             messages = listOf(
                 Message(sender = Sender.USER, text = "Hej båda två! Vad har ni gjort idag?"),
-                Message(sender = Sender.CHARACTER, characterId = a.id, text = "*rättar till glasögonen* Sorterat deckare i fyra timmar. Bästa dagen på länge."),
+                Message(sender = Sender.CHARACTER, characterId = a.id, text = "Sorterat deckare i fyra timmar. *rättar till glasögonen och ler* Bästa dagen på länge."),
                 Message(sender = Sender.CHARACTER, characterId = v.id, text = "Hah! Jag har brottats med en storm utanför Gotland, landkrabba. Fyra timmar med böcker är ingenting."),
                 Message(sender = Sender.USER, text = "Viktor, berätta mer om stormen!"),
                 Message(sender = Sender.CHARACTER, characterId = a.id, text = "Innan han drar igång: vågorna var säkert två meter, inte tio. Annars kan jag rekommendera avsnittet för sociala koder och etikett. Hylla fyra, andra raden."),
