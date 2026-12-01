@@ -147,6 +147,19 @@ class AiService(private val repo: Repository) {
         )
     }
 
+    /**
+     * Reserv när en karaktär säger att den skickar en bild men glömde [BILD: …]-raden:
+     * låt chatt-AI:n beskriva bilden utifrån repliken och chatten.
+     */
+    suspend fun imagePromptFromReply(chat: Chat, speaker: Character, reply: String): String {
+        val s = settings
+        val provider = chatProviderFor(speaker, s)
+        if (provider == Provider.EXHUMAN) return "${PromptBuilder.simpleScene(chat, repo.characters.value)}. ${speaker.name}: $reply"
+        val (system, turns) = PromptBuilder.forImageFromReply(chat, speaker, reply, repo.characters.value, s.userName)
+        val text = chatBackend(s, provider).stream(system, turns) {}.text.trim()
+        return text.ifBlank { reply }
+    }
+
     /** Ber textmodellen skriva en bild-/videoprompt som beskriver den aktuella scenen. */
     suspend fun scenePrompt(chat: Chat, forVideo: Boolean): String {
         val s = settings
@@ -428,9 +441,9 @@ object PromptBuilder {
             }
             if (canSendImages) {
                 appendLine()
-                appendLine("## Skicka bilder")
-                appendLine("Du kan skicka en riktig bild i chatten. Gör det när någon ber dig om en bild eller ett foto,")
-                appendLine("eller när det verkligen passar. Skriv då din vanliga replik och avsluta med en egen rad:")
+                appendLine("## Skicka bilder (VIKTIGT)")
+                appendLine("Du kan skicka riktiga bilder i chatten. När någon ber om en bild, ett foto eller en selfie")
+                appendLine("ska du skicka en – skriv din vanliga replik och avsluta med en egen rad exakt så här:")
                 appendLine("${ImageTag.EXAMPLE}")
                 appendLine("Beskrivningen ska vara på engelska, konkret och visuell (motiv, miljö, ljus, stil).")
                 appendLine("Skriv namnet på varje person som är med på bilden (även ditt eget om du är med).")
@@ -475,6 +488,11 @@ object PromptBuilder {
         }
         if (turns.last().role == Role.ASSISTANT) {
             add(Role.USER, "(Fortsätt konversationen som ${speaker.name}.)")
+        }
+        // Påminnelse sist när någon nyss bett om en bild – modellen glömmer annars ofta taggen.
+        val lastUser = chat.messages.lastOrNull { it.sender == Sender.USER && it.media == null }
+        if (canSendImages && lastUser != null && ImageTag.asksForImage(lastUser.text)) {
+            add(Role.USER, "(Påminnelse: skickar du en bild ska repliken sluta med raden ${ImageTag.EXAMPLE}. Skriv inte bara att du skickar en.)")
         }
         return system to mergeAdjacent(turns)
     }
@@ -553,6 +571,29 @@ object PromptBuilder {
             look.takeIf { it.isNotBlank() }?.let { "${c.name} looks like: $it" }
         }
         return if (looks.isEmpty()) prompt else "$prompt. ${looks.joinToString(". ")}"
+    }
+
+    /** Prompt: beskriv bilden som [speaker] just sa att den skickar. */
+    fun forImageFromReply(
+        chat: Chat,
+        speaker: Character,
+        reply: String,
+        all: List<Character>,
+        userName: String,
+    ): Pair<String, List<Turn>> {
+        val people = chat.participantIds.mapNotNull { id -> all.firstOrNull { it.id == id } }
+        val system = buildString {
+            appendLine("You write prompts for an image generation AI.")
+            appendLine("${speaker.name} just said in a chat that they are sending a picture. Describe that picture.")
+            appendLine("Use the chat to decide what is in it. Name every person who is in the picture.")
+            appendLine("Answer in English with ONLY the prompt, max 80 words, concrete and visual.")
+            appendLine()
+            appendLine("People in the chat:")
+            people.forEach { c -> appendLine("- ${c.name}: ${c.appearance.ifBlank { c.persona.take(150) }}") }
+        }
+        val transcript = chat.messages.filter { !it.pending && !it.error }.takeLast(15)
+            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it, all)}" }
+        return system to listOf(Turn(Role.USER, "Chat:\n$transcript\n\n${speaker.name} just wrote: $reply"))
     }
 
     /** Prompt till chatt-AI:n: skriv om bildprompten med aktuellt utseende för varje person. */

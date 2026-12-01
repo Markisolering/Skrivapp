@@ -121,6 +121,23 @@ object Interaction {
     const val CONVERSATION = "conversation"
 }
 
+/** Tempo när karaktärerna pratar med varandra: paus före varje replik. */
+object Pace {
+    const val FAST = "fast"
+    const val CALM = "calm"
+    const val SLOW = "slow"
+
+    /** Paus i millisekunder, ungefär som tiden det tar att läsa förra meddelandet och fundera. */
+    fun delayMillis(pace: String, previousLength: Int): Long {
+        val reading = 2_500L + previousLength * 35L
+        return when (pace) {
+            FAST -> 800L
+            SLOW -> (reading * 2).coerceAtMost(25_000L)
+            else -> reading.coerceAtMost(12_000L)
+        }
+    }
+}
+
 /** Hur bild-AI:n får veta hur karaktärerna ser ut. */
 object Likeness {
     /** Utseendebeskrivningen från karaktärskortet skickas med. */
@@ -219,6 +236,8 @@ data class AppSettings(
     val conversationRounds: Int = 1,
     /** Läget innan "Pratar med varandra" slogs på, så att knappen i chatten kan slå av till det igen. */
     val interactionBeforeConversation: String = Interaction.REACT,
+    /** Tempo när karaktärerna pratar med varandra, se [Pace]. */
+    val conversationPace: String = Pace.CALM,
 )
 
 const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"

@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import se.skrivapp.data.Interaction
 import se.skrivapp.data.Likeness
+import se.skrivapp.data.Pace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,6 +162,17 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
                 GlassSegmented(
                     listOf("1" to "1", "2" to "2", "3" to "3"), s.conversationRounds.toString(),
                     { set(s.copy(conversationRounds = it.toInt())) },
+                )
+                Text("Tempo", style = MaterialTheme.typography.titleSmall, color = Glass.colors.text,
+                    modifier = Modifier.padding(top = 8.dp))
+                GlassSegmented(
+                    listOf(Pace.FAST to "Snabbt", Pace.CALM to "Lugnt", Pace.SLOW to "Långsamt"), s.conversationPace,
+                    { set(s.copy(conversationPace = it)) },
+                )
+                Text(
+                    "Pausen före varje replik beror på hur långt det förra meddelandet var – som om de läste och funderade. " +
+                        "Starta och stoppa samtalet med knappen överst i chatten.",
+                    style = MaterialTheme.typography.bodySmall, color = Glass.colors.secondaryText,
                 )
             }
         }

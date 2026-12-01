@@ -12,6 +12,20 @@ object ImageTag {
 
     fun format(prompt: String) = "[BILD: $prompt]"
 
+    /** Ber meddelandet om en bild/ett foto? */
+    private val ASKS = Regex(
+        """(?<![\p{L}])(bild|bilder|bilden|foto|fotot|fotografi|selfie|selfien|kort på|picture|photo|pic|image|selfie)(?![\p{L}])""",
+        RegexOption.IGNORE_CASE,
+    )
+    fun asksForImage(text: String) = ASKS.containsMatchIn(text)
+
+    /** Låter repliken som att karaktären skickar en bild (men utan tagg)? */
+    private val CLAIMS = Regex(
+        """skickar|skicka|här är|här kommer|tar en|knäpper|fotar|selfie|bild|foto|kort|📸|📷|sending|here's|here is|snap""",
+        RegexOption.IGNORE_CASE,
+    )
+    fun claimsSending(text: String) = CLAIMS.containsMatchIn(text)
+
     /** Första bildbeskrivningen i texten, om någon. */
     fun prompt(text: String): String? = TAG.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
 

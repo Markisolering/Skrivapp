@@ -94,6 +94,12 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
     val conversationOn: StateFlow<Boolean> = repo.settings.map { it.characterInteraction == Interaction.CONVERSATION }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.characterInteraction == Interaction.CONVERSATION)
 
+    /** Pratar karaktärerna med varandra just nu? (Start/stopp-knappen i rubriken.) */
+    val conversing: StateFlow<Boolean> = engine.conversing.map { chatId in it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun startConversation() = engine.startConversation(chatId)
+
     fun toggleConversation() = repo.saveSettings(repo.settings.value.let { s ->
         if (s.characterInteraction == Interaction.CONVERSATION) {
             s.copy(characterInteraction = s.interactionBeforeConversation)
