@@ -108,6 +108,8 @@ data class Chat(
     val autoSpeak: Boolean = false,
     /** Om karaktärerna får skicka bilder i den här chatten. */
     val allowImages: Boolean = true,
+    /** Systemprompt för just den här chatten (gäller alla karaktärer i den). */
+    val systemPrompt: String = "",
     val messages: List<Message> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -182,6 +184,8 @@ data class AppSettings(
     val userName: String = "Jag",
     /** Ditt kön, se [Gender]. */
     val userGender: String = "",
+    /** Gemensam systemprompt som gäller alla chattar och karaktärer. */
+    val systemPrompt: String = "",
 
     // --- Vilken leverantör som används till vad ---
     val chatProvider: String = Provider.ANTHROPIC,

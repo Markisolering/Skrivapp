@@ -13,6 +13,8 @@ Appen kan också generera bilder, videor och röster.
     *Karaktärernas text-AI*. Rubriken i chatten visar vilka AI som deltar.
   - **Reagerar karaktärerna på varandra?** (Inställningar): *Var för sig*, *Reagerar* (standard) eller
     *Pratar med varandra* (1–3 extra rundor sinsemellan efter att de svarat dig).
+  - **Systemprompter**: en gemensam under Inställningar → Allmänt (gäller alla chattar) och en per chatt
+    (⋯ → Systemprompt…). De läggs till ovanpå varje karaktärs personlighet, för alla AI.
   - **Nämn ett namn** så svarar bara den: "Astrid, vad tycker du?" eller "@Viktor …". Utan namn svarar alla aktiva.
   - Tryck på en deltagare överst för att **låta den svara nu** eller **pausa/aktivera** den.
   - **Fortsätt** låter alla aktiva karaktärer prata vidare utan att du skriver något.

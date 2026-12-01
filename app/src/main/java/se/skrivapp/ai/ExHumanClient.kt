@@ -40,6 +40,8 @@ data class ExHumanOptions(
     val nsfw: Boolean,
     /** "roleplay" eller "realistic_chat". */
     val chatModel: String = "roleplay",
+    /** Extra instruktioner (chat_settings.tasks): max 5, totalt max 2500 tecken. */
+    val tasks: List<String> = emptyList(),
     /** "persona-2" eller "persona-3". */
     val imageModel: String = "persona-2",
     /** "realistic", "anime" eller tomt (automatiskt). */
@@ -208,6 +210,23 @@ class ExHumanClient(
         val IMAGE_MODELS = listOf("persona-2", "persona-3")
         val IMAGE_STYLES = listOf("", "realistic", "anime")
         val ANIMATION_MODELS = listOf("aura", "aura_pro")
+        const val MAX_TASKS = 5
+        const val MAX_TASKS_CHARS = 2500
+
+        /**
+         * Gör om systemprompter till Ex-Humans tasks: en rad per instruktion,
+         * högst [MAX_TASKS] stycken och [MAX_TASKS_CHARS] tecken totalt.
+         */
+        fun toTasks(instructions: List<String>): List<String> {
+            val lines = instructions.flatMap { it.lines() }.map { it.trim().trimStart('-', '•', '*', ' ') }.filter { it.isNotEmpty() }
+            val tasks = if (lines.size <= MAX_TASKS) lines.toMutableList()
+            else (lines.take(MAX_TASKS - 1) + lines.drop(MAX_TASKS - 1).joinToString(" ")).toMutableList()
+            var budget = MAX_TASKS_CHARS
+            return tasks.mapNotNull { t ->
+                if (budget <= 0) null else t.take(budget).also { budget -= it.length }
+            }
+        }
+
         val VOICES = listOf(
             "Carolyn", "Betty", "Amelia", "Diana", "Erika", "Carol", "Amy", "Emily", "Dana", "Brenda",
             "Dale", "Arthur", "Ethan", "Bill", "Brent", "Daniel", "Chad", "Evan", "Colin", "Alan", "Andreessen",
@@ -245,6 +264,11 @@ class ExHumanClient(
             put("chat_settings", buildJsonObject {
                 put("model_name", options.chatModel)
                 put("allow_nsfw", options.nsfw)
+                if (options.tasks.isNotEmpty()) {
+                    put("tasks", kotlinx.serialization.json.buildJsonArray {
+                        options.tasks.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                    })
+                }
             })
             put("image_settings", buildJsonObject {
                 put("usage_mode", options.imageUsage)

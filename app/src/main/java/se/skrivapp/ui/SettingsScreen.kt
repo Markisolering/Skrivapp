@@ -114,6 +114,21 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
         GenderPicker(s.userGender) { set(s.copy(userGender = it)) }
     }
 
+    GlassSection(
+        "Systemprompt",
+        footer = "Instruktioner som alla karaktärer i alla chattar följer – oavsett vilken AI de använder. " +
+            "Varje chatt kan dessutom ha en egen systemprompt (⋯-menyn i chatten). " +
+            "Karaktärens personlighet är dess egen systemprompt.",
+    ) {
+        GlassTextField(
+            value = s.systemPrompt, onValueChange = { set(s.copy(systemPrompt = it)) },
+            label = "Gäller alla chattar",
+            placeholder = "T.ex. \"Svara alltid på svenska. Håll svaren korta och lekfulla.\"",
+            singleLine = false, minLines = 3, maxLines = 12,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    }
+
     GlassSection("Vem gör vad", footer = "Nycklar och modeller ställer du in under respektive flik.") {
         ProviderRow(
             "Text (standard)", s.chatProvider,

@@ -104,6 +104,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var showParticipants by remember { mutableStateOf(false) }
     var showScene by remember { mutableStateOf(false) }
+    var showSystemPrompt by remember { mutableStateOf(false) }
     var mediaDialog by remember { mutableStateOf<MediaType?>(null) }
     var imageToShow by remember { mutableStateOf<String?>(null) }
     var videoToShow by remember { mutableStateOf<String?>(null) }
@@ -146,6 +147,10 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
                 GlassMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text("Deltagare…") }, onClick = { menuOpen = false; showParticipants = true })
                     DropdownMenuItem(text = { Text("Namn och scen…") }, onClick = { menuOpen = false; showScene = true })
+                    DropdownMenuItem(
+                        text = { Text("Systemprompt…" + if (c.systemPrompt.isNotBlank()) "  ✓" else "") },
+                        onClick = { menuOpen = false; showSystemPrompt = true },
+                    )
                     DropdownMenuItem(
                         text = { Text((if (c.autoReply) "✓ " else "    ") + "Svara automatiskt") },
                         onClick = { vm.setAutoReply(!c.autoReply) },
@@ -214,6 +219,11 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     }
     if (showScene) {
         SceneDialog(c, onDismiss = { showScene = false }) { t, s -> vm.setScene(t, s); showScene = false }
+    }
+    if (showSystemPrompt) {
+        SystemPromptDialog(c.systemPrompt, onDismiss = { showSystemPrompt = false }) {
+            vm.setSystemPrompt(it); showSystemPrompt = false
+        }
     }
     mediaDialog?.let { type ->
         MediaPromptDialog(type, participants, onDismiss = { mediaDialog = null }) { prompt, sender ->
@@ -629,6 +639,31 @@ private fun MediaPromptDialog(
             }
         },
         confirmButton = { GlassTextButton(onClick = { onGenerate(prompt, sender) }) { Text("Generera") } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
+    )
+}
+
+@Composable
+private fun SystemPromptDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Chattens systemprompt") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Instruktioner som alla karaktärer i den här chatten följer, utöver den gemensamma " +
+                        "systemprompten i Inställningar.",
+                    style = MaterialTheme.typography.bodySmall, color = Glass.colors.secondaryText,
+                )
+                GlassTextField(
+                    value = text, onValueChange = { text = it },
+                    placeholder = "T.ex. \"Det här är ett skräckäventyr. Var mörka och spända.\"",
+                    singleLine = false, minLines = 4, maxLines = 12,
+                )
+            }
+        },
+        confirmButton = { GlassTextButton(onClick = { onSave(text.trim()) }) { Text("Spara") } },
         dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
     )
 }

@@ -108,6 +108,7 @@ class AiService(private val repo: Repository) {
         val (system, turns) = PromptBuilder.forCharacter(
             chat, speaker, repo.characters.value, s.userName,
             userGender = s.userGender,
+            instructions = PromptBuilder.instructions(s.systemPrompt, chat.systemPrompt),
             canSendImages = chat.allowImages && canGenerateImages(s),
             interaction = s.characterInteraction,
         )
@@ -137,7 +138,12 @@ class AiService(private val repo: Repository) {
         return ExHumanClient(http, s.exHumanBaseUrl, s.exHumanApiKey)
     }
 
-    private fun exHumanOptions(s: AppSettings, imagesInChat: Boolean = s.exHumanImages) = ExHumanOptions(
+    private fun exHumanOptions(
+        s: AppSettings,
+        imagesInChat: Boolean = s.exHumanImages,
+        chat: Chat? = null,
+    ) = ExHumanOptions(
+        tasks = ExHumanClient.toTasks(PromptBuilder.instructions(s.systemPrompt, chat?.systemPrompt.orEmpty())),
         nsfw = s.exHumanSpicy,
         chatModel = s.exHumanChatModel,
         imageModel = s.exHumanImageModel,
@@ -157,7 +163,7 @@ class AiService(private val repo: Repository) {
             pronoun = Gender.exHumanPronoun(speaker.gender),
         )
         val user = ExHumanProfile("${chat.id}:user", s.userName, "", pronoun = Gender.exHumanPronoun(s.userGender))
-        val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages))
+        val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages, chat = chat))
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
         val image = reply.imageBytes?.let { bytes ->
@@ -465,6 +471,8 @@ object PromptBuilder {
         canSendImages: Boolean = false,
         interaction: String = Interaction.REACT,
         userGender: String = Gender.UNSPECIFIED,
+        /** Systemprompter (gemensam + chattens) som alltid ska följas. */
+        instructions: List<String> = emptyList(),
     ): Pair<String, List<Turn>> {
         val others = chat.participantIds.filter { it != speaker.id }
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
@@ -522,6 +530,11 @@ object PromptBuilder {
                     appendLine("- Är ni på olika platser: skicka en bild på dig själv där du är.")
                 }
                 appendLine("Låtsas aldrig skicka en bild med bara ord – använd raden ovan.")
+            }
+            if (instructions.isNotEmpty()) {
+                appendLine()
+                appendLine("## Instruktioner från $userName (följ alltid dessa)")
+                instructions.forEach { appendLine(it.trim()) }
             }
         }
 
@@ -731,6 +744,10 @@ object PromptBuilder {
         val sv = Gender.swedish(g)
         return if (sv.isBlank()) "" else "$leading$sv$trailing"
     }
+
+    /** Systemprompterna som ska gälla: den gemensamma och chattens, tomma utelämnas. */
+    fun instructions(global: String, chat: String): List<String> =
+        listOf(global, chat).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Tar bort ett eventuellt "Namn:" som modellen ibland skriver först. */
     fun cleanReply(text: String, name: String): String {
