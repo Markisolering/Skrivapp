@@ -29,7 +29,7 @@ enum class Role { USER, ASSISTANT }
 
 data class Turn(val role: Role, val text: String)
 
-data class ChatResult(val text: String, val refused: Boolean = false)
+data class ChatResult(val text: String, val refused: Boolean = false, val imageUrl: String? = null)
 
 class AiException(message: String) : Exception(message)
 

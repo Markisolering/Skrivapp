@@ -21,19 +21,32 @@ Appen kan också generera bilder, videor och röster.
 
 ## API:er som stöds
 
-| Funktion | Leverantör |
+Under **Inställningar** finns en flik per leverantör: **Allmänt · OpenAI · Anthropic · Egen AI · Ex-Human**.
+Under *Allmänt → Vem gör vad* väljer du vilken leverantör som sköter text, bild, video och röst.
+
+| Flik | Används till |
 |---|---|
-| Text | **Claude** (Anthropic, officiell SDK) eller **valfritt OpenAI-kompatibelt API** (OpenAI, OpenRouter, Groq, Mistral, LM Studio, Ollama m.fl.) |
-| Bild | OpenAI Images API (`/images/generations`), t.ex. `gpt-image-1` |
-| Video | OpenAI Videos API (`/videos`), t.ex. `sora-2` |
-| Röst | OpenAI (`/audio/speech`) eller ElevenLabs |
+| **Anthropic** | Text med Claude (officiell SDK). Standard: `claude-opus-5-5`, effort `low`. |
+| **OpenAI** | Text, bild (`gpt-image-1`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). |
+| **Egen AI** | "Ospecificerad AI": valfri tjänst med OpenAI-kompatibelt API (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, Ollama …). Egen bas-URL, nyckel och modeller för text, bild, röst och video. |
+| **Ex-Human** | Text via Ex-Humans karaktärs-API (`/chatbot/v3/response`). Karaktärens personlighet skickas som profil och chatten som historik. Svarar API:t med en bild visas den i chatten. |
+| ElevenLabs | Röst (väljs under Allmänt). |
 
-Lägg in nycklar och modeller under **Inställningar** (kugghjulet). Nycklarna sparas bara lokalt
-på telefonen.
-
-Standardmodellen för Claude är `claude-opus-5-5` med effort `low`, som ger snabba svar i en chatt.
 För Opus 5.5, Sonnet 5.5 och Fable 5.x används Anthropics *server-side fallback*: om
 säkerhetsfiltret stoppar ett svar provar servern automatiskt med en reservmodell.
+
+> Ex-Humans svarsformat är inte fullt publikt dokumenterat. Appen letar efter svarstexten och en
+> eventuell bildlänk på flera troliga ställen och visar svaret ordagrant i felmeddelandet om den
+> inte förstår det.
+
+## Design
+
+Gränssnittet är inspirerat av "liquid glass": genomskinliga, suddade paneler med ljusa kanter
+över en mjuk färgad bakgrund, typsnittet Inter och följer telefonens ljusa/mörka läge.
+Bakgrundsoskärpan görs med [Haze](https://github.com/chrisbanes/haze).
+
+Skärmbilder kan renderas utan telefon: `SCREENSHOTS=1 ./gradlew testDebugUnitTest --tests '*ScreenshotTest*'`
+(bilderna hamnar i `app/build/screens/`).
 
 ## Installera på telefonen
 
@@ -50,8 +63,8 @@ säkerhetsfiltret stoppar ett svar provar servern automatiskt med en reservmodel
 1. Skapa en GitHub-token: github.com → Settings → Developer settings → **Fine-grained tokens**.
    Välj bara repot *Skrivapp* och ge behörigheten **Contents: Read-only**.
 2. Klistra in den i appen under **Inställningar → Uppdateringar**.
-3. Tryck på **uppdateringsikonen** överst i chattlistan. Appen söker också själv vid start
-   och visar en banner när en ny version finns.
+3. Gå till **Inställningar → Allmänt → Uppdateringar** och tryck **Uppdatera appen**. Appen söker
+   också själv vid start och visar en röd prick på kugghjulet när en ny version finns.
 4. Tryck **Ladda ner** och sedan **Installera**. Första gången ber Android dig tillåta att
    Skrivapp installerar appar. Dina chattar och karaktärer finns kvar efter uppdateringen.
 

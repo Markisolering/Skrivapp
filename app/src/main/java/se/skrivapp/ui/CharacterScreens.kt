@@ -4,15 +4,18 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,28 +25,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,50 +47,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
 import kotlinx.coroutines.launch
 import se.skrivapp.data.Character
 import se.skrivapp.data.OPENAI_VOICES
-import se.skrivapp.data.TtsProvider
+import se.skrivapp.data.Provider
 import se.skrivapp.ui.theme.CharacterColors
+import se.skrivapp.ui.theme.Glass
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CharactersScreen(back: () -> Unit, edit: (String) -> Unit) {
     val characters by app().repo.characters.collectAsState()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Karaktärer") },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka") } },
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { edit("new") }) { Icon(Icons.Default.Add, "Ny karaktär") }
-        },
+    val g = Glass.colors
+    GlassScaffold(
+        title = "Karaktärer",
+        onBack = back,
+        actions = { GlassIconButton(Icons.Default.Add, "Ny karaktär", { edit("new") }) },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(characters, key = { it.id }) { c ->
-                Card(Modifier.fillMaxWidth().clickable { edit(c.id) }) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(c, 52.dp)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(c.name, style = MaterialTheme.typography.titleMedium)
+                GlassCard(onClick = { edit(c.id) }) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(c, 56.dp, Modifier.border(2.dp, g.rimTop, CircleShape))
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(c.name, style = MaterialTheme.typography.titleMedium, color = g.text)
                             Text(
                                 c.persona, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium, color = g.secondaryText,
                             )
                         }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = g.secondaryText)
                     }
                 }
             }
@@ -105,7 +94,6 @@ fun CharactersScreen(back: () -> Unit, edit: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CharacterEditScreen(characterId: String, back: () -> Unit) {
     val application = app()
@@ -118,6 +106,7 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val g = Glass.colors
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
@@ -141,38 +130,35 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(if (existing == null) "Ny karaktär" else c.name.ifBlank { "Karaktär" }) },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka") } },
-                actions = {
-                    if (existing != null) {
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Radera") }
-                    }
-                    TextButton(
-                        enabled = c.name.isNotBlank(),
-                        onClick = { repo.upsertCharacter(c.copy(name = c.name.trim())); back() },
-                    ) { Text("Spara") }
-                },
+    GlassScaffold(
+        title = if (existing == null) "Ny karaktär" else c.name.ifBlank { "Karaktär" },
+        onBack = back,
+        actions = {
+            if (existing != null) {
+                GlassIconButton(Icons.Default.Delete, "Radera", { confirmDelete = true }, tint = g.danger)
+            }
+            GlassButton(
+                "Spara", prominent = true, enabled = c.name.isNotBlank(),
+                onClick = { repo.upsertCharacter(c.copy(name = c.name.trim())); back() },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbar = snackbar,
     ) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(c, 96.dp)
-                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(
-                        enabled = working == null,
+            // Porträtt
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Avatar(c, 120.dp, Modifier.border(3.dp, g.rimTop, CircleShape))
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        "Generera", icon = Icons.Default.AutoAwesome, enabled = working == null,
                         onClick = {
                             run("Genererar porträtt…") {
                                 val prompt = "Portrait of ${c.name.ifBlank { "a character" }}, " +
@@ -182,106 +168,113 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                                 c = c.copy(avatarPath = file.absolutePath)
                             }
                         },
-                    ) { Text("Generera porträtt") }
-                    OutlinedButton(onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text("Välj bild") }
-                }
-            }
-            working?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text(it, Modifier.padding(start = 8.dp))
-                }
-            }
-
-            OutlinedTextField(
-                value = c.name, onValueChange = { c = c.copy(name = it) },
-                label = { Text("Namn") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            )
-            OutlinedTextField(
-                value = c.persona, onValueChange = { c = c.copy(persona = it) },
-                label = { Text("Personlighet, bakgrund och sätt att prata") },
-                supportingText = { Text("Det här styr hur karaktären skriver.") },
-                minLines = 5, maxLines = 12, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
-            OutlinedTextField(
-                value = c.appearance, onValueChange = { c = c.copy(appearance = it) },
-                label = { Text("Utseende") },
-                supportingText = { Text("Används för porträtt, bilder och videor. Engelska ger ofta bäst resultat.") },
-                minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth(),
-            )
-
-            VoiceField(
-                value = c.voice,
-                isOpenAi = settings.ttsProvider == TtsProvider.OPENAI,
-                onChange = { c = c.copy(voice = it) },
-            )
-            OutlinedButton(
-                enabled = working == null,
-                onClick = {
-                    run("Skapar röstprov…") {
-                        val file = application.ai.speak(c, "Hej! Jag heter ${c.name.ifBlank { "ingen alls" }}. Trevligt att träffas.")
-                        AudioPlayer.playAndWait(file.absolutePath)
-                        file.delete()
-                    }
-                },
-            ) { Text("Testa rösten") }
-
-            Text("Färg", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CharacterColors.forEachIndexed { i, color ->
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .then(
-                                if (c.colorIndex == i) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                else Modifier
-                            )
-                            .clickable { c = c.copy(colorIndex = i) },
                     )
+                    GlassButton("Välj bild", icon = Icons.Default.Photo, onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    })
+                }
+                working?.let {
+                    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = g.accent)
+                        Text(it, Modifier.padding(start = 8.dp), color = g.secondaryText)
+                    }
+                }
+            }
+
+            GlassSection("Karaktär") {
+                GlassTextField(
+                    value = c.name, onValueChange = { c = c.copy(name = it) }, label = "Namn",
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                GlassTextField(
+                    value = c.persona, onValueChange = { c = c.copy(persona = it) },
+                    label = "Personlighet, bakgrund och sätt att prata",
+                    help = "Det här styr hur karaktären skriver.",
+                    singleLine = false, minLines = 5, maxLines = 12,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                GlassTextField(
+                    value = c.appearance, onValueChange = { c = c.copy(appearance = it) },
+                    label = "Utseende",
+                    help = "Används för porträtt, bilder och videor. Engelska ger ofta bäst resultat.",
+                    singleLine = false, minLines = 2, maxLines = 5,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+
+            GlassSection("Röst") {
+                VoiceField(
+                    value = c.voice,
+                    isElevenLabs = settings.ttsProvider == Provider.ELEVENLABS,
+                    onChange = { c = c.copy(voice = it) },
+                )
+                Box(Modifier.padding(bottom = 10.dp)) {
+                    GlassButton(
+                        "Testa rösten", enabled = working == null,
+                        onClick = {
+                            run("Skapar röstprov…") {
+                                val file = application.ai.speak(c, "Hej! Jag heter ${c.name.ifBlank { "ingen alls" }}. Trevligt att träffas.")
+                                AudioPlayer.playAndWait(file.absolutePath)
+                                file.delete()
+                            }
+                        },
+                    )
+                }
+            }
+
+            GlassSection("Färg") {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    CharacterColors.forEachIndexed { i, color ->
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .then(if (c.colorIndex == i) Modifier.border(3.dp, g.text, CircleShape) else Modifier)
+                                .clickable { c = c.copy(colorIndex = i) },
+                        )
+                    }
                 }
             }
         }
     }
 
     if (confirmDelete) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Radera ${c.name}?") },
             text = { Text("Karaktären tas bort från alla chattar. Tidigare meddelanden finns kvar.") },
             confirmButton = {
-                TextButton(onClick = { repo.deleteCharacter(c.id); confirmDelete = false; back() }) {
-                    Text("Radera", color = Color.Red)
+                GlassTextButton(onClick = { repo.deleteCharacter(c.id); confirmDelete = false; back() }) {
+                    Text("Radera", color = g.danger)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Avbryt") } },
+            dismissButton = { GlassTextButton(onClick = { confirmDelete = false }) { Text("Avbryt") } },
         )
     }
 }
 
 @Composable
-private fun VoiceField(value: String, isOpenAi: Boolean, onChange: (String) -> Unit) {
+private fun VoiceField(value: String, isElevenLabs: Boolean, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedTextField(
+        GlassTextField(
             value = value,
             onValueChange = onChange,
-            label = { Text(if (isOpenAi) "Röst (OpenAI)" else "Röst (ElevenLabs voice-id)") },
-            supportingText = {
-                Text(if (isOpenAi) "Välj i listan eller skriv ett röstnamn. Tomt = standardröst." else "Klistra in voice-id från ElevenLabs. Tomt = standardröst.")
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = if (isOpenAi) {
-                { TextButton(onClick = { open = true }) { Text("Välj") } }
+            label = if (isElevenLabs) "ElevenLabs voice-id" else "Röstnamn",
+            help = if (isElevenLabs) "Klistra in voice-id från ElevenLabs. Tomt = standardröst."
+            else "Välj i listan eller skriv ett namn. Tomt = standardröst.",
+            modifier = Modifier.padding(vertical = 8.dp),
+            trailing = if (!isElevenLabs) {
+                { GlassIconButtonPlain(Icons.Default.ArrowDropDown, "Välj") { open = true } }
             } else null,
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        GlassMenu(expanded = open, onDismissRequest = { open = false }) {
             OPENAI_VOICES.forEach { v ->
                 DropdownMenuItem(text = { Text(v) }, onClick = { onChange(v); open = false })
             }

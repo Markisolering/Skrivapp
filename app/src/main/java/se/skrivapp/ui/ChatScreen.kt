@@ -2,6 +2,7 @@ package se.skrivapp.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,49 +14,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,11 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -84,10 +74,10 @@ import se.skrivapp.data.Chat
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
 import se.skrivapp.data.Sender
+import se.skrivapp.ui.theme.Glass
 import se.skrivapp.ui.theme.characterColor
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     val application = app()
@@ -111,7 +101,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     LaunchedEffect(error) {
         error?.let {
             val r = snackbar.showSnackbar(it, actionLabel = if ("Inställningar" in it) "Öppna" else null)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) openSettings()
+            if (r == SnackbarResult.ActionPerformed) openSettings()
             vm.error.value = null
         }
     }
@@ -121,80 +111,67 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
         return
     }
     val participants = c.participantIds.mapNotNull { id -> characters.firstOrNull { it.id == id } }
+    val busy = status != null
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(c.title.ifBlank { "Chatt" }, maxLines = 1)
-                        status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tillbaka") }
-                },
-                actions = {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Meny") }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Deltagare…") }, onClick = { menuOpen = false; showParticipants = true })
-                        DropdownMenuItem(text = { Text("Namn och scen…") }, onClick = { menuOpen = false; showScene = true })
-                        DropdownMenuItem(
-                            text = { Text("Svara automatiskt") },
-                            trailingIcon = { Checkbox(checked = c.autoReply, onCheckedChange = null) },
-                            onClick = { vm.setAutoReply(!c.autoReply) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Läs upp svar automatiskt") },
-                            trailingIcon = { Checkbox(checked = c.autoSpeak, onCheckedChange = null) },
-                            onClick = { vm.setAutoSpeak(!c.autoSpeak) },
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(text = { Text("Rensa konversationen") }, onClick = { menuOpen = false; vm.clearMessages() })
-                    }
-                },
-            )
+    GlassScaffold(
+        title = c.title.ifBlank { "Chatt" },
+        subtitle = status ?: participants.joinToString(", ") { it.name },
+        onBack = back,
+        actions = {
+            Box {
+                GlassIconButton(Icons.Default.MoreHoriz, "Meny", { menuOpen = true })
+                GlassMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Deltagare…") }, onClick = { menuOpen = false; showParticipants = true })
+                    DropdownMenuItem(text = { Text("Namn och scen…") }, onClick = { menuOpen = false; showScene = true })
+                    DropdownMenuItem(
+                        text = { Text((if (c.autoReply) "✓ " else "    ") + "Svara automatiskt") },
+                        onClick = { vm.setAutoReply(!c.autoReply) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text((if (c.autoSpeak) "✓ " else "    ") + "Läs upp svar automatiskt") },
+                        onClick = { vm.setAutoSpeak(!c.autoSpeak) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Rensa konversationen", color = Glass.colors.danger) },
+                        onClick = { menuOpen = false; vm.clearMessages() },
+                    )
+                }
+            }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .imePadding(),
-        ) {
+        headerExtra = {
             ParticipantBar(
                 participants = participants,
                 activeIds = c.activeIds,
-                busy = status != null,
+                busy = busy,
                 onToggle = vm::toggleActive,
                 onAsk = vm::askCharacter,
                 onRound = vm::runRound,
                 onStop = vm::stop,
                 onEdit = { showParticipants = true },
             )
-            HorizontalDivider()
-
-            MessageList(
-                chat = c,
-                characters = characters,
-                playing = playing,
-                modifier = Modifier.weight(1f),
-                onLongPress = { messageMenu = it },
-                onSpeak = vm::speak,
-                onImage = { imageToShow = it },
-                onVideo = { videoToShow = it },
-            )
-
+        },
+        bottomBar = {
             InputBar(
                 participants = participants,
-                busy = status != null,
+                busy = busy,
                 onSend = vm::send,
                 onMedia = { mediaDialog = it },
                 onAsk = vm::askCharacter,
                 onStop = vm::stop,
             )
-        }
+        },
+        snackbar = snackbar,
+    ) { padding ->
+        MessageList(
+            chat = c,
+            characters = characters,
+            playing = playing,
+            padding = padding,
+            onLongPress = { messageMenu = it },
+            onSpeak = vm::speak,
+            onImage = { imageToShow = it },
+            onVideo = { videoToShow = it },
+        )
     }
 
     if (showParticipants) {
@@ -240,29 +217,32 @@ private fun ParticipantBar(
     onStop: () -> Unit,
     onEdit: () -> Unit,
 ) {
+    val g = Glass.colors
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item {
             if (busy) {
-                AssistChip(onClick = onStop, label = { Text("Stoppa") }, leadingIcon = { Icon(Icons.Default.Stop, null, Modifier.size(18.dp)) })
+                GlassPill("Stoppa", selected = false, onClick = onStop, leading = {
+                    Icon(Icons.Default.Stop, null, tint = g.danger, modifier = Modifier.size(20.dp))
+                })
             } else {
-                AssistChip(onClick = onRound, label = { Text("Fortsätt") }, leadingIcon = { Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)) })
+                GlassPill("Fortsätt", selected = false, onClick = onRound, leading = {
+                    Icon(Icons.Default.PlayArrow, null, tint = g.accent, modifier = Modifier.size(20.dp))
+                })
             }
         }
         items(participants, key = { it.id }) { p ->
             val active = p.id in activeIds
             Box {
                 var open by remember { mutableStateOf(false) }
-                FilterChip(
-                    selected = active,
-                    onClick = { open = true },
-                    label = { Text(p.name) },
-                    leadingIcon = { Avatar(p, 22.dp) },
+                GlassPill(
+                    p.name, selected = active, onClick = { open = true },
+                    leading = { Avatar(p, 24.dp, Modifier.then(if (active) Modifier else Modifier.background(Color.Transparent))) },
                 )
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                GlassMenu(expanded = open, onDismissRequest = { open = false }) {
                     DropdownMenuItem(
                         text = { Text("Låt ${p.name} svara nu") },
                         enabled = !busy,
@@ -275,9 +255,7 @@ private fun ParticipantBar(
                 }
             }
         }
-        item {
-            IconButton(onClick = onEdit) { Icon(Icons.Default.Add, "Lägg till deltagare") }
-        }
+        item { GlassIconButton(Icons.Default.Add, "Lägg till deltagare", onEdit, size = 34.dp, iconSize = 18.dp) }
     }
 }
 
@@ -286,32 +264,39 @@ private fun MessageList(
     chat: Chat,
     characters: List<Character>,
     playing: String?,
-    modifier: Modifier,
+    padding: PaddingValues,
     onLongPress: (Message) -> Unit,
     onSpeak: (String) -> Unit,
     onImage: (String) -> Unit,
     onVideo: (String) -> Unit,
 ) {
+    val g = Glass.colors
     val listState = rememberLazyListState()
     val lastText = chat.messages.lastOrNull()?.text?.length ?: 0
     LaunchedEffect(chat.messages.size, lastText) {
         if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.size - 1)
     }
     if (chat.messages.isEmpty()) {
-        Box(modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(
-                if (chat.scenario.isNotBlank()) "Scen: ${chat.scenario}\n\nSkriv något för att börja, eller tryck på Fortsätt."
-                else "Skriv något för att börja, eller tryck på Fortsätt så inleder karaktärerna.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
+            GlassCard {
+                Text(
+                    if (chat.scenario.isNotBlank()) "${chat.scenario}\n\nSkriv något för att börja, eller tryck Fortsätt."
+                    else "Skriv något för att börja, eller tryck Fortsätt så inleder karaktärerna.",
+                    color = g.secondaryText, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(20.dp),
+                )
+            }
         }
         return
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 12.dp, end = 12.dp,
+            top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(chat.messages, key = { it.id }) { m ->
             MessageBubble(
@@ -338,91 +323,114 @@ private fun MessageBubble(
     onImage: (String) -> Unit,
     onVideo: (String) -> Unit,
 ) {
+    val g = Glass.colors
     val mine = message.sender == Sender.USER
-    val color = characterColor(character?.colorIndex ?: 0)
+    val nameColor = characterColor(character?.colorIndex ?: 0)
+    val shape = RoundedCornerShape(
+        topStart = 22.dp, topEnd = 22.dp,
+        bottomStart = if (mine) 22.dp else 6.dp, bottomEnd = if (mine) 6.dp else 22.dp,
+    )
+    val textColor = if (mine) Color.White else g.text
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.Bottom,
     ) {
         if (!mine) {
-            Avatar(character, 36.dp, Modifier.padding(end = 6.dp, top = 2.dp))
+            Avatar(character, 32.dp, Modifier.padding(end = 8.dp))
         }
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = if (mine) 16.dp else 4.dp, topEnd = if (mine) 4.dp else 16.dp,
-                bottomStart = 16.dp, bottomEnd = 16.dp,
-            ),
-            color = when {
-                message.error -> MaterialTheme.colorScheme.errorContainer
-                mine -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            modifier = Modifier
+        val bubble = when {
+            message.error -> Modifier.clip(shape).background(g.danger.copy(alpha = 0.18f))
+                .border(1.dp, g.danger.copy(alpha = 0.4f), shape)
+            mine -> Modifier.clip(shape)
+                .background(Brush.verticalGradient(listOf(g.myBubble.copy(alpha = 0.88f), g.myBubble)))
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.05f))), shape)
+            else -> Modifier.glass(g, shape)
+        }
+        Column(
+            Modifier
                 .widthIn(max = 300.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongPress),
+                .then(bubble)
+                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (!mine) {
-                    Text(character?.name ?: "Okänd", color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                }
-                message.media?.let { media ->
-                    val file = File(media.path)
-                    Box(
-                        Modifier
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black)
-                            .clickable { if (media.type == MediaType.IMAGE) onImage(media.path) else onVideo(media.path) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (media.type == MediaType.IMAGE) {
-                            AsyncImage(
-                                model = file, contentDescription = media.prompt,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                            )
-                        } else {
-                            Column(
-                                Modifier.fillMaxWidth().padding(28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Icon(Icons.Default.PlayArrow, "Spela video", tint = Color.White, modifier = Modifier.size(48.dp))
-                                Text("Video", color = Color.White)
-                            }
-                        }
-                    }
-                    Text(media.prompt, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
-                }
-                if (message.text.isNotBlank()) {
-                    Text(formatActions(message.text), style = MaterialTheme.typography.bodyLarge)
-                } else if (message.pending) {
-                    CircularProgressIndicator(Modifier.size(18.dp).padding(2.dp), strokeWidth = 2.dp)
-                }
-                if (!mine && message.text.isNotBlank() && !message.pending) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        IconButton(onClick = onSpeak, modifier = Modifier.size(28.dp)) {
+            if (!mine) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(character?.name ?: "Okänd", color = nameColor, fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f, fill = false))
+                    if (message.text.isNotBlank() && !message.pending) {
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onSpeak),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 if (isPlaying) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                                "Läs upp", modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                "Läs upp", modifier = Modifier.size(15.dp),
+                                tint = if (isPlaying) g.accent else g.secondaryText,
                             )
                         }
                     }
                 }
             }
+            message.media?.let { media ->
+                Box(
+                    Modifier
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black)
+                        .clickable { if (media.type == MediaType.IMAGE) onImage(media.path) else onVideo(media.path) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (media.type == MediaType.IMAGE) {
+                        AsyncImage(
+                            model = File(media.path), contentDescription = media.prompt,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                        )
+                    } else {
+                        Column(
+                            Modifier.fillMaxWidth().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.size(56.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Default.PlayArrow, "Spela video", tint = Color.White, modifier = Modifier.size(32.dp)) }
+                        }
+                    }
+                }
+                if (media.prompt.isNotBlank()) {
+                    Text(media.prompt, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+                        color = textColor.copy(alpha = 0.7f), maxLines = 3)
+                }
+            }
+            if (message.text.isNotBlank()) {
+                Text(formatActions(message.text, textColor), style = MaterialTheme.typography.bodyLarge, color = textColor)
+            } else if (message.pending) {
+                TypingDots()
+            }
         }
     }
 }
 
+@Composable
+private fun TypingDots() {
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Glass.colors.secondaryText)
+        Spacer(Modifier.width(8.dp))
+        Text("skriver…", style = MaterialTheme.typography.bodySmall, color = Glass.colors.secondaryText)
+    }
+}
+
 /** Visar *handlingar* i kursiv stil. */
-private fun formatActions(text: String): AnnotatedString = buildAnnotatedString {
+private fun formatActions(text: String, base: Color): AnnotatedString = buildAnnotatedString {
     val regex = Regex("\\*([^*]+)\\*")
     var last = 0
     regex.findAll(text).forEach { m ->
         append(text.substring(last, m.range.first))
-        withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = Color.Gray)) { append(m.groupValues[1]) }
+        withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = base.copy(alpha = 0.65f))) { append(m.groupValues[1]) }
         last = m.range.last + 1
     }
     append(text.substring(last))
@@ -437,51 +445,81 @@ private fun InputBar(
     onAsk: (String) -> Unit,
     onStop: () -> Unit,
 ) {
+    val g = Glass.colors
     var text by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    Surface(tonalElevation = 3.dp, modifier = Modifier.navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.Add, "Mer") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Box {
+            Box(
+                Modifier.size(48.dp).frosted(CircleShape).clickable { menu = true },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Add, "Mer", tint = g.text, modifier = Modifier.size(24.dp)) }
+            GlassMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Generera bild") },
+                    leadingIcon = { Icon(Icons.Default.Image, null) },
+                    enabled = !busy,
+                    onClick = { menu = false; onMedia(MediaType.IMAGE) },
+                )
+                DropdownMenuItem(
+                    text = { Text("Generera video") },
+                    leadingIcon = { Icon(Icons.Default.Movie, null) },
+                    enabled = !busy,
+                    onClick = { menu = false; onMedia(MediaType.VIDEO) },
+                )
+                participants.forEach { p ->
                     DropdownMenuItem(
-                        text = { Text("Generera bild") },
-                        leadingIcon = { Icon(Icons.Default.Image, null) },
+                        text = { Text("Låt ${p.name} svara") },
+                        leadingIcon = { Icon(Icons.Default.RecordVoiceOver, null) },
                         enabled = !busy,
-                        onClick = { menu = false; onMedia(MediaType.IMAGE) },
+                        onClick = { menu = false; onAsk(p.id) },
                     )
-                    DropdownMenuItem(
-                        text = { Text("Generera video") },
-                        leadingIcon = { Icon(Icons.Default.Movie, null) },
-                        enabled = !busy,
-                        onClick = { menu = false; onMedia(MediaType.VIDEO) },
-                    )
-                    if (participants.isNotEmpty()) HorizontalDivider()
-                    participants.forEach { p ->
-                        DropdownMenuItem(
-                            text = { Text("Låt ${p.name} svara") },
-                            leadingIcon = { Icon(Icons.Default.RecordVoiceOver, null) },
-                            enabled = !busy,
-                            onClick = { menu = false; onAsk(p.id) },
-                        )
-                    }
                 }
             }
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("Skriv ett meddelande…") },
-                modifier = Modifier.weight(1f),
-                maxLines = 5,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                shape = RoundedCornerShape(24.dp),
-            )
-            if (busy) {
-                IconButton(onClick = onStop) { Icon(Icons.Default.Stop, "Stoppa") }
-            } else {
-                IconButton(onClick = { onSend(text); text = "" }) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Skicka", tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .frosted(RoundedCornerShape(24.dp))
+                .padding(start = 18.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                if (text.isEmpty()) {
+                    Text("Meddelande", style = MaterialTheme.typography.bodyLarge, color = g.secondaryText)
                 }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodyLarge.merge(TextStyle(color = g.text)),
+                    cursorBrush = SolidColor(g.accent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val sendColor = if (busy) g.danger else g.accent
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(sendColor)
+                    .clickable {
+                        if (busy) onStop() else { onSend(text); text = "" }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (busy) Icons.Default.Stop else Icons.Default.ArrowUpward,
+                    if (busy) "Stoppa" else "Skicka", tint = Color.White, modifier = Modifier.size(22.dp),
+                )
             }
         }
     }
@@ -494,47 +532,36 @@ private fun MediaPromptDialog(
     onDismiss: () -> Unit,
     onGenerate: (prompt: String, senderId: String?) -> Unit,
 ) {
+    val g = Glass.colors
     var prompt by remember { mutableStateOf("") }
     var sender by remember { mutableStateOf<String?>(null) }
-    var senderMenu by remember { mutableStateOf(false) }
     val what = if (type == MediaType.IMAGE) "bild" else "video"
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Generera $what") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassTextField(
                     value = prompt, onValueChange = { prompt = it },
-                    label = { Text("Beskrivning") }, minLines = 3, maxLines = 6,
+                    label = "Beskrivning", placeholder = "Tomt = AI:n beskriver scenen",
+                    singleLine = false, minLines = 3, maxLines = 6,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
-                Text(
-                    "Lämna tomt så beskriver AI:n den aktuella scenen åt dig.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box {
-                    TextButton(onClick = { senderMenu = true }) {
-                        Text("Skickas av: " + (participants.firstOrNull { it.id == sender }?.name ?: "Mig"))
-                    }
-                    DropdownMenu(expanded = senderMenu, onDismissRequest = { senderMenu = false }) {
-                        DropdownMenuItem(text = { Text("Mig") }, onClick = { sender = null; senderMenu = false })
-                        participants.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.name) }, onClick = { sender = p.id; senderMenu = false })
-                        }
+                Text("Skickas av", style = MaterialTheme.typography.labelMedium, color = g.secondaryText)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { GlassPill("Mig", sender == null, { sender = null }) }
+                    items(participants, key = { it.id }) { p ->
+                        GlassPill(p.name, sender == p.id, { sender = p.id }, leading = { Avatar(p, 22.dp) })
                     }
                 }
                 if (type == MediaType.VIDEO) {
-                    Text(
-                        "Videogenerering tar ofta 1–5 minuter och kostar mer än bilder.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("Video tar ofta 1–5 minuter och kostar mer än bilder.",
+                        style = MaterialTheme.typography.bodySmall, color = g.secondaryText)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onGenerate(prompt, sender) }) { Text("Generera") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Avbryt") } },
+        confirmButton = { GlassTextButton(onClick = { onGenerate(prompt, sender) }) { Text("Generera") } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
     )
 }
 
@@ -542,20 +569,20 @@ private fun MediaPromptDialog(
 private fun SceneDialog(chat: Chat, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var title by remember { mutableStateOf(chat.title) }
     var scenario by remember { mutableStateOf(chat.scenario) }
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Namn och scen") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Namn") }, singleLine = true)
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassTextField(value = title, onValueChange = { title = it }, label = "Namn")
+                GlassTextField(
                     value = scenario, onValueChange = { scenario = it },
-                    label = { Text("Scen / bakgrund") }, minLines = 3, maxLines = 8,
+                    label = "Scen eller bakgrund", singleLine = false, minLines = 3, maxLines = 8,
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(title, scenario) }) { Text("Spara") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Avbryt") } },
+        confirmButton = { GlassTextButton(onClick = { onSave(title, scenario) }) { Text("Spara") } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
     )
 }
 
@@ -570,46 +597,54 @@ private fun MessageActions(
     onDelete: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
-    AlertDialog(
+    val g = Glass.colors
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Meddelande") },
         text = {
-            Column {
-                if (message.text.isNotBlank()) {
-                    ActionRow("Kopiera") { clipboard.setText(AnnotatedString(message.text)); onDismiss() }
-                    ActionRow("Läs upp") { onSpeak(); onDismiss() }
-                    ActionRow("Redigera") { onEdit(); onDismiss() }
+            Column(Modifier.glass(g, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp)) {
+                val rows = buildList<Pair<String, () -> Unit>> {
+                    if (message.text.isNotBlank()) {
+                        add("Kopiera" to { clipboard.setText(AnnotatedString(message.text)) })
+                        add("Läs upp" to onSpeak)
+                        add("Redigera" to onEdit)
+                    }
+                    if (isLast && message.sender == Sender.CHARACTER && message.media == null) {
+                        add("Generera nytt svar" to onRegenerate)
+                    }
                 }
-                if (isLast && message.sender == Sender.CHARACTER && message.media == null) {
-                    ActionRow("Generera nytt svar") { onRegenerate(); onDismiss() }
+                rows.forEach { (label, action) ->
+                    ActionRow(label) { action(); onDismiss() }
+                    Hairline()
                 }
-                ActionRow("Radera") { onDelete(); onDismiss() }
+                ActionRow("Radera", g.danger) { onDelete(); onDismiss() }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Stäng") } },
+        confirmButton = { GlassTextButton(onClick = onDismiss) { Text("Stäng") } },
     )
 }
 
 @Composable
-private fun ActionRow(label: String, onClick: () -> Unit) {
+private fun ActionRow(label: String, color: Color = Glass.colors.text, onClick: () -> Unit) {
     Text(
         label,
         style = MaterialTheme.typography.bodyLarge,
+        color = color,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 14.dp),
     )
 }
 
 @Composable
 private fun EditMessageDialog(message: Message, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(message.text) }
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Redigera") },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 3, maxLines = 10) },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Icon(Icons.Default.Check, null); Spacer(Modifier.size(4.dp)); Text("Spara") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Avbryt") } },
+        text = { GlassTextField(value = text, onValueChange = { text = it }, singleLine = false, minLines = 3, maxLines = 10) },
+        confirmButton = { GlassTextButton(onClick = { onSave(text) }) { Text("Spara") } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
     )
 }

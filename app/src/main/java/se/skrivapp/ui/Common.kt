@@ -4,6 +4,9 @@ import android.media.MediaPlayer
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -58,7 +58,10 @@ fun Avatar(character: Character?, size: Dp = 40.dp, modifier: Modifier = Modifie
         )
     } else {
         Box(
-            modifier = modifier.size(size).clip(CircleShape).background(color),
+            modifier = modifier.size(size).clip(CircleShape)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(androidx.compose.ui.graphics.lerp(color, Color.White, 0.25f), color)
+                )),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -79,16 +82,32 @@ fun CharacterChecklist(
 ) {
     LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
         items(characters, key = { it.id }) { c ->
+            val g = se.skrivapp.ui.theme.Glass.colors
+            val on = c.id in selected
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { if (c.id in selected) selected.remove(c.id) else selected.add(c.id) }
-                    .padding(vertical = 4.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { if (on) selected.remove(c.id) else selected.add(c.id) }
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
             ) {
-                Checkbox(checked = c.id in selected, onCheckedChange = null)
-                Avatar(c, 32.dp, Modifier.padding(horizontal = 8.dp))
-                Text(c.name)
+                Avatar(c, 36.dp)
+                Text(c.name, Modifier.weight(1f).padding(horizontal = 12.dp), color = g.text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (on) g.accent else Color.Transparent)
+                        .border(1.5.dp, if (on) g.accent else g.secondaryText.copy(alpha = 0.5f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (on) androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Default.Check, null,
+                        tint = Color.White, modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
@@ -102,14 +121,14 @@ fun ParticipantsDialog(
     onSave: (List<String>) -> Unit,
 ) {
     val selected = remember { mutableStateListOf<String>().apply { addAll(initial) } }
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Deltagare") },
         text = { CharacterChecklist(characters, selected) },
         confirmButton = {
-            TextButton(onClick = { onSave(characters.map { it.id }.filter { it in selected }) }) { Text("Spara") }
+            GlassTextButton(onClick = { onSave(characters.map { it.id }.filter { it in selected }) }) { Text("Spara") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Avbryt") } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
     )
 }
 
@@ -152,7 +171,7 @@ fun VideoDialog(path: String, onDismiss: () -> Unit) {
                 onRelease = { it.stopPlayback() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 600.dp),
             )
-            TextButton(onClick = onDismiss) { Text("Stäng") }
+            GlassButton("Stäng", onClick = onDismiss)
         }
     }
 }
