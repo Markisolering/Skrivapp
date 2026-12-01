@@ -208,6 +208,7 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                 VoiceField(
                     value = c.voice,
                     isElevenLabs = settings.ttsProvider == Provider.ELEVENLABS,
+                    voices = if (settings.ttsProvider == Provider.EXHUMAN) se.skrivapp.ai.ExHumanClient.VOICES else OPENAI_VOICES,
                     onChange = { c = c.copy(voice = it) },
                 )
                 Box(Modifier.padding(bottom = 10.dp)) {
@@ -260,7 +261,7 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
 }
 
 @Composable
-private fun VoiceField(value: String, isElevenLabs: Boolean, onChange: (String) -> Unit) {
+private fun VoiceField(value: String, isElevenLabs: Boolean, voices: List<String>, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         GlassTextField(
@@ -275,7 +276,7 @@ private fun VoiceField(value: String, isElevenLabs: Boolean, onChange: (String) 
             } else null,
         )
         GlassMenu(expanded = open, onDismissRequest = { open = false }) {
-            OPENAI_VOICES.forEach { v ->
+            voices.forEach { v ->
                 DropdownMenuItem(text = { Text(v) }, onClick = { onChange(v); open = false })
             }
         }

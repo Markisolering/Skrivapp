@@ -29,6 +29,10 @@ data class StudioJob(
     val prompt: String,
     val status: String,
     val error: String? = null,
+    /** Porträtt som personen på bilden ska likna (Ex-Human). */
+    val identityPath: String? = null,
+    /** Bild som ska animeras till video. */
+    val sourcePath: String? = null,
 )
 
 /**
@@ -42,18 +46,20 @@ class Studio(private val repo: Repository, private val ai: AiService) {
 
     val jobs = MutableStateFlow<List<StudioJob>>(emptyList())
 
-    fun generate(type: MediaType, prompt: String) {
+    fun generate(type: MediaType, prompt: String, identity: File? = null, source: File? = null) {
         val job = StudioJob(
             type = type,
             prompt = prompt,
             status = if (type == MediaType.IMAGE) "Genererar bild…" else "Genererar video… (kan ta några minuter)",
+            identityPath = identity?.absolutePath,
+            sourcePath = source?.absolutePath,
         )
         jobs.update { listOf(job) + it }
         running[job.id] = scope.launch {
             try {
                 val gen = when (type) {
-                    MediaType.IMAGE -> ai.generateImage(prompt)
-                    MediaType.VIDEO -> ai.generateVideo(prompt) { p -> setStatus(job.id, "Genererar video… $p %") }
+                    MediaType.IMAGE -> ai.generateImage(prompt, identity)
+                    MediaType.VIDEO -> ai.generateVideo(prompt, source, identity) { p -> setStatus(job.id, p) }
                 }
                 repo.addStudioItem(StudioItem(media = Media(type, gen.file.absolutePath, prompt, gen.origin)))
                 jobs.update { list -> list.filterNot { it.id == job.id } }
@@ -81,8 +87,12 @@ class Studio(private val repo: Repository, private val ai: AiService) {
 
     fun retry(job: StudioJob) {
         dismiss(job.id)
-        generate(job.type, job.prompt)
+        generate(job.type, job.prompt, job.identityPath?.let(::File), job.sourcePath?.let(::File))
     }
+
+    /** Gör en video av en bild i galleriet. */
+    fun animate(item: StudioItem, prompt: String) =
+        generate(MediaType.VIDEO, prompt.ifBlank { item.media.prompt }, source = File(item.media.path))
 
     companion object {
         /** Sparar en bild/video i telefonens galleri (Bilder/Skrivapp eller Filmer/Skrivapp). */

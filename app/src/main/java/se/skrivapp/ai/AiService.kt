@@ -51,9 +51,17 @@ class AiService(private val repo: Repository) {
     fun mediaTarget(type: MediaType): Origin {
         val s = settings
         return if (type == MediaType.IMAGE) {
-            Origin(providerName(s.imageProvider, s), if (s.imageProvider == Provider.CUSTOM) s.customImageModel else s.imageModel)
+            Origin(providerName(s.imageProvider, s), when (s.imageProvider) {
+                Provider.CUSTOM -> s.customImageModel
+                Provider.EXHUMAN -> s.exHumanImageModel
+                else -> s.imageModel
+            })
         } else {
-            Origin(providerName(s.videoProvider, s), if (s.videoProvider == Provider.CUSTOM) s.customVideoModel else s.videoModel)
+            Origin(providerName(s.videoProvider, s), when (s.videoProvider) {
+                Provider.CUSTOM -> s.customVideoModel
+                Provider.EXHUMAN -> s.exHumanAnimationModel
+                else -> s.videoModel
+            })
         }
     }
 
@@ -91,20 +99,42 @@ class AiService(private val repo: Repository) {
         )
     }
 
+    private fun exHuman(s: AppSettings): ExHumanClient {
+        require(s.exHumanApiKey.isNotBlank(), "Ange din Ex-Human-nyckel under Inställningar → Ex-Human.")
+        return ExHumanClient(http, s.exHumanBaseUrl, s.exHumanApiKey)
+    }
+
+    private fun exHumanOptions(s: AppSettings, imagesInChat: Boolean = s.exHumanImages) = ExHumanOptions(
+        nsfw = s.exHumanSpicy,
+        chatModel = s.exHumanChatModel,
+        imageModel = s.exHumanImageModel,
+        imageStyle = s.exHumanImageStyle,
+        imageUsage = if (imagesInChat) "on_user_request" else "off",
+    )
+
     private suspend fun exHumanReply(
         s: AppSettings, chat: Chat, speaker: Character, onDelta: (String) -> Unit,
     ): ChatResult {
-        require(s.exHumanApiKey.isNotBlank(), "Ange din Ex-Human-nyckel under Inställningar → Ex-Human.")
+        val client = exHuman(s)
         val all = repo.characters.value
         val (description, context) = PromptBuilder.forExHuman(chat, speaker, all, s.userName)
-        val extra = if (s.exHumanSpicy) ExHumanClient.parseExtra(s.exHumanSpicyJson) else null
-        val reply = ExHumanClient(http, s.exHumanBaseUrl, s.exHumanApiKey)
-            .respond(speaker.name, description, s.userName, context, extra)
+        // Id per chatt och karaktär så att Ex-Humans långtidsminne inte blandar ihop chattar.
+        val bot = ExHumanProfile("${chat.id}:${speaker.id}", speaker.name, description, speaker.appearance)
+        val user = ExHumanProfile("${chat.id}:user", s.userName, "")
+        val reply = client.respond(bot, user, context, exHumanOptions(s))
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
+        val image = reply.imageBytes?.let { bytes ->
+            Generated(
+                repo.newMediaFile("jpg").apply { writeBytes(bytes) },
+                Origin("Ex-Human", s.exHumanImageModel, if (s.exHumanSpicy) "spicy-läge" else ""),
+            )
+        }
         return ChatResult(
-            text, imageUrl = reply.imageUrl?.takeIf { s.exHumanImages },
-            origin = Origin("Ex-Human", "chatbot/v3", if (s.exHumanSpicy) "spicy-läge" else ""),
+            text,
+            image = image,
+            imagePrompt = reply.imagePrompt,
+            origin = Origin("Ex-Human", s.exHumanChatModel, if (s.exHumanSpicy) "spicy-läge" else ""),
         )
     }
 
@@ -160,8 +190,23 @@ class AiService(private val repo: Repository) {
         block(replacement) to replacement
     }
 
-    suspend fun generateImage(prompt: String): Generated {
+    /**
+     * Skapar en bild. [identity] är en bild på en person (t.ex. karaktärens porträtt)
+     * som Ex-Human använder för att få personen att känns igen.
+     */
+    suspend fun generateImage(prompt: String, identity: File? = null): Generated {
         val s = settings
+        if (s.imageProvider == Provider.EXHUMAN) {
+            val client = exHuman(s)
+            val spicy = if (s.exHumanSpicy) "spicy-läge" else ""
+            val face = identity?.takeIf { it.exists() }
+            val bytes = withContext(Dispatchers.IO) { face?.readBytes() }
+                ?.let { client.generateGalleryImage(it, prompt, exHumanOptions(s)) }
+                ?: client.generateAvatar(prompt, s.exHumanSpicy)
+            val file = repo.newMediaFile("jpg").apply { writeBytes(bytes) }
+            val model = if (face != null) s.exHumanImageModel else "avatar"
+            return Generated(file, Origin("Ex-Human", model, listOf(spicy, if (face != null) "med porträtt" else "").filter { it.isNotBlank() }.joinToString(", ")))
+        }
         val configured = model(s.imageProvider, s.imageModel, s.customImageModel, "bilder")
         val client = media(s, s.imageProvider, "Bilder")
         val (bytes, model) = withModelFallback(
@@ -172,14 +217,36 @@ class AiService(private val repo: Repository) {
         return Generated(file, Origin(providerName(s.imageProvider, s), model, s.imageSize))
     }
 
-    suspend fun generateVideo(prompt: String, onProgress: (Int) -> Unit): Generated {
+    /**
+     * Skapar en video. Med Ex-Human animeras en bild: [sourceImage] om den finns,
+     * annars skapas en bild från beskrivningen först.
+     */
+    suspend fun generateVideo(
+        prompt: String,
+        sourceImage: File? = null,
+        identity: File? = null,
+        onProgress: (String) -> Unit,
+    ): Generated {
         val s = settings
+        if (s.videoProvider == Provider.EXHUMAN) {
+            val client = exHuman(s)
+            val start = sourceImage?.takeIf { it.exists() } ?: run {
+                onProgress("Skapar startbild…")
+                generateImage(prompt, identity).file
+            }
+            onProgress("Animerar…")
+            val image = withContext(Dispatchers.IO) { start.readBytes() }
+            val seconds = s.videoSeconds.toIntOrNull() ?: 5
+            val bytes = client.animate(image, prompt, s.exHumanAnimationModel, seconds, onProgress)
+            val file = repo.newMediaFile("mp4").apply { writeBytes(bytes) }
+            return Generated(file, Origin("Ex-Human", s.exHumanAnimationModel, "${if (seconds >= 10) 10 else 5} s"))
+        }
         val configured = model(s.videoProvider, s.videoModel, s.customVideoModel, "video")
         val client = media(s, s.videoProvider, "Video")
         val (bytes, model) = withModelFallback(
             s.videoProvider, ModelPicker.Kind.VIDEO, configured,
             { st, m -> if (s.videoProvider == Provider.CUSTOM) st.copy(customVideoModel = m) else st.copy(videoModel = m) },
-        ) { m -> client.video(m, prompt, s.videoSeconds, s.videoSize, onProgress) }
+        ) { m -> client.video(m, prompt, s.videoSeconds, s.videoSize) { p -> onProgress("Genererar video… $p %") } }
         val file = repo.newMediaFile("mp4").apply { writeBytes(bytes) }
         return Generated(file, Origin(providerName(s.videoProvider, s), model, "${s.videoSeconds} s · ${s.videoSize}"))
     }
@@ -187,6 +254,7 @@ class AiService(private val repo: Repository) {
     /** Kan karaktärerna skicka bilder (finns en bildtjänst inställd)? */
     fun canGenerateImages(s: AppSettings = settings): Boolean = when (s.imageProvider) {
         Provider.CUSTOM -> s.customBaseUrl.isNotBlank() && s.customImageModel.isNotBlank()
+        Provider.EXHUMAN -> s.exHumanApiKey.isNotBlank()
         else -> s.openAiApiKey.isNotBlank()
     }
 
@@ -200,6 +268,12 @@ class AiService(private val repo: Repository) {
         val s = settings
         val voice = character?.voice?.takeIf { it.isNotBlank() } ?: s.defaultVoice
         val model: String
+        if (s.ttsProvider == Provider.EXHUMAN) {
+            val exVoice = listOf(voice, s.defaultVoice).firstOrNull { it in ExHumanClient.VOICES } ?: "Carolyn"
+            val wav = exHuman(s).speech(text, exVoice)
+            val file = repo.newMediaFile("wav").apply { writeBytes(wav) }
+            return Generated(file, Origin("Ex-Human", "tts/v1", "röst: $exVoice"))
+        }
         val bytes = when (s.ttsProvider) {
             Provider.ELEVENLABS -> {
                 require(s.elevenLabsApiKey.isNotBlank(), "Ange din ElevenLabs-nyckel under Inställningar.")
@@ -218,15 +292,6 @@ class AiService(private val repo: Repository) {
         }
         val file = repo.newMediaFile("mp3").apply { writeBytes(bytes) }
         return Generated(file, Origin(providerName(s.ttsProvider, s), model, "röst: $voice"))
-    }
-
-    /** Laddar ner en bild (t.ex. från ett Ex-Human-svar) till appens mediemapp. */
-    suspend fun downloadImage(url: String): File = withContext(Dispatchers.IO) {
-        val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw AiException("Kunde inte hämta bilden (${resp.code}).")
-            resp.body!!.bytes()
-        }
-        repo.newMediaFile("png").apply { writeBytes(bytes) }
     }
 
     private fun require(ok: Boolean, message: String) {
@@ -335,7 +400,6 @@ object PromptBuilder {
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
         val description = buildString {
             append(speaker.persona.ifBlank { "En vänlig karaktär." })
-            if (speaker.appearance.isNotBlank()) append(" Utseende: ${speaker.appearance}.")
             if (others.isNotEmpty()) {
                 append(" Är i en gruppchatt med $userName och ")
                 append(others.joinToString(", ") { it.name })
@@ -349,6 +413,7 @@ object PromptBuilder {
                 val content = describe(m).takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
                 when {
+                    own && m.media?.type == MediaType.IMAGE -> ExHumanTurn("bot", m.text.ifBlank { "📷" }, m.media.prompt)
                     own && m.media == null -> ExHumanTurn("bot", content)
                     // Ensam med användaren: skicka texten rakt av.
                     m.sender == Sender.USER && others.isEmpty() -> ExHumanTurn("user", content)

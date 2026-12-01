@@ -32,7 +32,9 @@ data class Turn(val role: Role, val text: String)
 data class ChatResult(
     val text: String,
     val refused: Boolean = false,
-    val imageUrl: String? = null,
+    /** Bild som modellen skickade med svaret (Ex-Human). */
+    val image: Generated? = null,
+    val imagePrompt: String? = null,
     /** Modellen som faktiskt svarade (kan skilja sig vid fallback). */
     val model: String? = null,
     val origin: se.skrivapp.data.Origin? = null,

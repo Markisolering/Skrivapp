@@ -14,6 +14,7 @@ import se.skrivapp.SkrivApp
 import se.skrivapp.ai.AiException
 import se.skrivapp.ai.ImageTag
 import se.skrivapp.ai.PromptBuilder
+import java.io.File
 import se.skrivapp.data.Chat
 import se.skrivapp.data.Media
 import se.skrivapp.data.MediaType
@@ -132,7 +133,11 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
         if (imagePrompt != null) {
             status.value = "${speaker.name} skickar en bild…"
             try {
-                val gen = ai.generateImage(PromptBuilder.withAppearances(imagePrompt, speaker, current(), repo.characters.value))
+                // Är karaktären själv med på bilden används porträttet (om bildtjänsten stöder det).
+                val face = speaker.avatarPath?.takeIf { imagePrompt.contains(speaker.name, ignoreCase = true) }?.let { File(it) }
+                val gen = ai.generateImage(
+                    PromptBuilder.withAppearances(imagePrompt, speaker, current(), repo.characters.value), face,
+                )
                 updateMessage(msg.id) {
                     it.copy(pending = false, media = Media(MediaType.IMAGE, gen.file.absolutePath, imagePrompt, gen.origin))
                 }
@@ -144,11 +149,10 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
             }
         }
 
-        // Ex-Human kan svara med en bild.
-        result.imageUrl?.let { url ->
-            status.value = "${speaker.name} skickar en bild…"
-            runCatching { ai.downloadImage(url) }.onSuccess { file ->
-                updateMessage(msg.id) { it.copy(media = Media(MediaType.IMAGE, file.absolutePath, "", result.origin)) }
+        // Ex-Human kan svara med en bild direkt.
+        result.image?.let { img ->
+            updateMessage(msg.id) {
+                it.copy(media = Media(MediaType.IMAGE, img.file.absolutePath, result.imagePrompt.orEmpty(), img.origin))
             }
         }
 
@@ -233,14 +237,16 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
             status.value = "Beskriver scenen…"
             ai.scenePrompt(chat, forVideo = type == MediaType.VIDEO)
         }
+        // Skickas mediet av en karaktär används dess porträtt som utgångspunkt (Ex-Human).
+        val face = senderId?.let { repo.character(it)?.avatarPath }?.let { File(it) }
         val gen = when (type) {
             MediaType.IMAGE -> {
                 status.value = "Genererar bild…"
-                ai.generateImage(finalPrompt)
+                ai.generateImage(finalPrompt, face)
             }
             MediaType.VIDEO -> {
                 status.value = "Genererar video… (kan ta några minuter)"
-                ai.generateVideo(finalPrompt) { p -> status.value = "Genererar video… $p %" }
+                ai.generateVideo(finalPrompt, identity = face) { p -> status.value = p }
             }
         }
         addMessage(

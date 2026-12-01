@@ -35,15 +35,13 @@ Under *Allmänt → Vem gör vad* väljer du vilken leverantör som sköter text
 | **Anthropic** | Text med Claude (officiell SDK). Standard: `claude-opus-5-5`, effort `low`. |
 | **OpenAI** | Text, bild (`gpt-image-2.5-flare`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). Tryck **Hämta mina modeller** för att välja bland kontots modeller. Om en modell pensioneras byter appen automatiskt till en tillgänglig och sparar valet. |
 | **Egen AI** | "Ospecificerad AI": valfri tjänst med OpenAI-kompatibelt API (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, Ollama …). Egen bas-URL, nyckel och modeller för text, bild, röst och video. |
-| **Ex-Human** | Text via Ex-Humans karaktärs-API (`/chatbot/v3/response`). Karaktärens personlighet skickas som profil och chatten som historik. Svarar API:t med en bild visas den i chatten. **Spicy-läge (18+)** skickar med extra fält (standard `{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}`) – parametern är inte publikt dokumenterad och kan ändras i appen. |
+| **Ex-Human** | Text (`/chatbot/v3/response`, modell `roleplay`/`realistic_chat`), bild (`/image/v1/generate_avatar`, eller `generate_gallery_image` med karaktärens porträtt så att personen känns igen), video (`/animations/v3/jobs` – en bild animeras med ljud) och röst (`/tts/v1/generate_speech`). Be om en bild i chatten så skickar karaktären en. **Spicy-läge (18+)** styr `allow_nsfw`/`nsfw_policy`. |
 | ElevenLabs | Röst (väljs under Allmänt). |
 
 För Opus 5.5, Sonnet 5.5 och Fable 5.x används Anthropics *server-side fallback*: om
 säkerhetsfiltret stoppar ett svar provar servern automatiskt med en reservmodell.
 
-> Ex-Humans svarsformat är inte fullt publikt dokumenterat. Appen letar efter svarstexten och en
-> eventuell bildlänk på flera troliga ställen och visar svaret ordagrant i felmeddelandet om den
-> inte förstår det.
+> Ex-Human-stödet följer den publika dokumentationen på [docs.exh.ai](https://docs.exh.ai/llms.txt).
 
 ## Design
 

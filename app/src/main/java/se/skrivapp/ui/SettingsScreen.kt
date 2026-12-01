@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import se.skrivapp.BuildConfig
 import se.skrivapp.data.AppSettings
 import se.skrivapp.data.CLAUDE_MODELS
-import se.skrivapp.data.DEFAULT_SPICY_JSON
+import se.skrivapp.ai.ExHumanClient
 import se.skrivapp.data.OPENAI_VOICES
 import se.skrivapp.data.Provider
 import se.skrivapp.ui.theme.Glass
@@ -101,17 +101,17 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
             listOf(Provider.ANTHROPIC to "Anthropic", Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
         ) { set(s.copy(chatProvider = it)) }
         Hairline()
-        ProviderRow("Bild", s.imageProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName)) {
+        ProviderRow("Bild", s.imageProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human")) {
             set(s.copy(imageProvider = it))
         }
         Hairline()
-        ProviderRow("Video", s.videoProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName)) {
+        ProviderRow("Video", s.videoProvider, listOf(Provider.OPENAI to "OpenAI", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human")) {
             set(s.copy(videoProvider = it))
         }
         Hairline()
         ProviderRow(
             "Röst", s.ttsProvider,
-            listOf(Provider.OPENAI to "OpenAI", Provider.ELEVENLABS to "ElevenLabs", Provider.CUSTOM to s.customName),
+            listOf(Provider.OPENAI to "OpenAI", Provider.ELEVENLABS to "ElevenLabs", Provider.CUSTOM to s.customName, Provider.EXHUMAN to "Ex-Human"),
         ) { set(s.copy(ttsProvider = it)) }
     }
 
@@ -123,7 +123,8 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
         }
     } else {
         GlassSection("Röst") {
-            ChoiceRow("Standardröst", s.defaultVoice, OPENAI_VOICES) { set(s.copy(defaultVoice = it)) }
+            val voices = if (s.ttsProvider == Provider.EXHUMAN) ExHumanClient.VOICES else OPENAI_VOICES
+            ChoiceRow("Standardröst", s.defaultVoice, voices) { set(s.copy(defaultVoice = it)) }
         }
     }
 
@@ -210,40 +211,49 @@ private fun CustomTab(s: AppSettings, set: (AppSettings) -> Unit) {
 @Composable
 private fun ExHumanTab(s: AppSettings, set: (AppSettings) -> Unit) {
     GlassSection(
-        "Ex-Human",
-        footer = "Ex-Human (exh.ai) är gjort för AI-karaktärer. Karaktärens personlighet skickas som profil och " +
-            "chatten som historik (max 40 meddelanden). Välj Ex-Human för Text under Allmänt.",
+        "Konto",
+        footer = "Ex-Human (exh.ai) är gjort för AI-karaktärer. Skapa en nyckel på admin.exh.ai. " +
+            "Välj Ex-Human för text, bild, video eller röst under Allmänt.",
     ) {
         FieldRow("API-nyckel", s.exHumanApiKey, secret = true) { set(s.copy(exHumanApiKey = it.trim())) }
         FieldRow("Bas-URL", s.exHumanBaseUrl, type = KeyboardType.Uri) { set(s.copy(exHumanBaseUrl = it.trim())) }
+    }
+    GlassSection(
+        "Chatt",
+        footer = "roleplay är Ex-Humans mest engagerande modell; realistic_chat svarar mer som en riktig person.",
+    ) {
+        ChoiceRow("Textmodell", s.exHumanChatModel, ExHumanClient.TEXT_MODELS) { set(s.copy(exHumanChatModel = it)) }
         GlassToggleRow(
-            "Tillåt bilder i svaren", s.exHumanImages, { set(s.copy(exHumanImages = it)) },
-            help = "Karaktärerna kan skicka bilder när API:t returnerar det.",
+            "Bilder i chatten", s.exHumanImages, { set(s.copy(exHumanImages = it)) },
+            help = "Karaktärerna skickar en bild när du ber om det.",
         )
+    }
+    GlassSection(
+        "Bild och video",
+        footer = "Har karaktären ett porträtt används det så att personen på bilden liknar karaktären. " +
+            "Video görs genom att en bild animeras (med ljud): finns ingen bild skapas en först.",
+    ) {
+        ChoiceRow("Bildmodell", s.exHumanImageModel, ExHumanClient.IMAGE_MODELS) { set(s.copy(exHumanImageModel = it)) }
+        ChoiceRow("Bildstil (tomt = automatiskt)", s.exHumanImageStyle, ExHumanClient.IMAGE_STYLES.filter { it.isNotBlank() }) {
+            set(s.copy(exHumanImageStyle = it))
+        }
+        ChoiceRow("Videomodell", s.exHumanAnimationModel, ExHumanClient.ANIMATION_MODELS) { set(s.copy(exHumanAnimationModel = it)) }
+        ChoiceRow("Videolängd (sekunder)", if ((s.videoSeconds.toIntOrNull() ?: 5) >= 10) "10" else "5", listOf("5", "10")) {
+            set(s.copy(videoSeconds = it))
+        }
     }
 
     var confirmAge by remember { mutableStateOf(false) }
     GlassSection(
         "Spicy-läge",
-        footer = "Ex-Humans parameter för vuxeninnehåll är inte publikt dokumenterad. Fälten nedan slås ihop med " +
-            "varje anrop när spicy-läget är på – ändra dem om din Ex-Human-dokumentation anger något annat. " +
-            "Vad som faktiskt tillåts styrs av Ex-Human och ditt konto.",
+        footer = "Styr Ex-Humans allow_nsfw för chatt och bilder. När läget är av ber appen uttryckligen Ex-Human " +
+            "att filtrera vuxet innehåll. Vad som faktiskt tillåts styrs av Ex-Human och ditt konto.",
     ) {
         GlassToggleRow(
             "Spicy-läge (18+)", s.exHumanSpicy,
             { on -> if (on) confirmAge = true else set(s.copy(exHumanSpicy = false)) },
-            help = "Ber Ex-Human tillåta vuxet innehåll i text och bilder.",
+            help = "Tillåter vuxet innehåll i text och bilder från Ex-Human.",
         )
-        if (s.exHumanSpicy) {
-            GlassTextField(
-                value = s.exHumanSpicyJson, onValueChange = { set(s.copy(exHumanSpicyJson = it)) },
-                label = "Fält som skickas med (JSON)", singleLine = false, minLines = 2, maxLines = 6,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            if (s.exHumanSpicyJson != DEFAULT_SPICY_JSON) {
-                GlassTextButton(onClick = { set(s.copy(exHumanSpicyJson = DEFAULT_SPICY_JSON)) }) { Text("Återställ standard") }
-            }
-        }
     }
 
     if (confirmAge) {
