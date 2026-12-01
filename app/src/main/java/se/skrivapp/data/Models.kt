@@ -217,6 +217,8 @@ data class AppSettings(
     val characterInteraction: String = Interaction.REACT,
     /** Antal extra rundor där karaktärerna pratar med varandra (läge [Interaction.CONVERSATION]). */
     val conversationRounds: Int = 1,
+    /** Läget innan "Pratar med varandra" slogs på, så att knappen i chatten kan slå av till det igen. */
+    val interactionBeforeConversation: String = Interaction.REACT,
 )
 
 const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"

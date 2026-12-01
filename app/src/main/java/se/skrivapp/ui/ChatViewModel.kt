@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import se.skrivapp.SkrivApp
 import se.skrivapp.data.Chat
+import se.skrivapp.data.Interaction
 import se.skrivapp.data.MediaType
 import java.io.File
 
@@ -81,6 +82,25 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
             .distinct()
         providers.joinToString(" + ") { app.ai.providerName(it, s) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, app.ai.providerName(repo.settings.value.chatProvider))
+
+    /** Använder karaktärerna i chatten olika text-AI? Då visas knappen för AI-samtal. */
+    val mixedAi: StateFlow<Boolean> = combine(repo.settings, repo.characters, chat) { s, chars, c ->
+        c?.participantIds.orEmpty()
+            .map { id -> app.ai.chatProviderFor(chars.firstOrNull { it.id == id }, s) }
+            .distinct().size > 1
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Synkad med inställningen "Reagerar karaktärerna på varandra?". */
+    val conversationOn: StateFlow<Boolean> = repo.settings.map { it.characterInteraction == Interaction.CONVERSATION }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.characterInteraction == Interaction.CONVERSATION)
+
+    fun toggleConversation() = repo.saveSettings(repo.settings.value.let { s ->
+        if (s.characterInteraction == Interaction.CONVERSATION) {
+            s.copy(characterInteraction = s.interactionBeforeConversation)
+        } else {
+            s.copy(characterInteraction = Interaction.CONVERSATION, interactionBeforeConversation = s.characterInteraction)
+        }
+    })
 
     val headerExpanded = repo.settings.map { it.chatHeaderExpanded }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.chatHeaderExpanded)

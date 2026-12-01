@@ -98,6 +98,14 @@ class ScreenshotTest {
         val id = seedChat()
         shot("8-chatt-hopfalld") { ChatScreen(id, {}, {}) }
     }
+    @Test fun chatMixedAi() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
+        val c = app.repo.characters.value
+        app.repo.upsertCharacter(c[0].copy(chatProvider = se.skrivapp.data.Provider.OPENAI))
+        app.repo.saveSettings(app.repo.settings.value.copy(characterInteraction = se.skrivapp.data.Interaction.CONVERSATION))
+        val id = seedChat()
+        shot("11-chatt-olika-ai") { ChatScreen(id, {}, {}) }
+    }
     @Test fun chatDark() { val id = seedChat(); shot("3-chatt-morkt", night = true) { ChatScreen(id, {}, {}) } }
     @Test fun settings() { shot("4-installningar") { SettingsScreen {} } }
     @Test fun characters() { shot("5-karaktarer") { CharactersScreen({}, {}) } }

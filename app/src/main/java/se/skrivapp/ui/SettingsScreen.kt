@@ -58,12 +58,13 @@ private val TABS = listOf("Allmänt", "OpenAI", "Anthropic", "Egen AI", "Ex-Huma
 fun SettingsScreen(back: () -> Unit) {
     val application = app()
     val repo = application.repo
-    var s by remember { mutableStateOf(repo.settings.value) }
+    // Läser direkt från de sparade inställningarna, så att ändringar från chatten syns här (och tvärtom).
+    val s by repo.settings.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showUpdate by remember { mutableStateOf(false) }
     val update by application.updater.available.collectAsState()
     // Varje ändring sparas direkt – oavsett om man lämnar med "Klar", pilen eller telefonens bakåtknapp.
-    val set: (AppSettings) -> Unit = { s = it; repo.saveSettings(it) }
+    val set: (AppSettings) -> Unit = { repo.saveSettings(it) }
 
     GlassScaffold(
         title = "Inställningar",
@@ -149,7 +150,11 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
             s.characterInteraction == Interaction.CONVERSATION, "Pratar med varandra",
             "Efter att ha svarat dig fortsätter de prata sinsemellan några rundor. Gäller inte när du " +
                 "tilltalar någon vid namn. Tryck Stoppa för att avbryta.",
-        ) { set(s.copy(characterInteraction = Interaction.CONVERSATION)) }
+        ) {
+            if (s.characterInteraction != Interaction.CONVERSATION) {
+                set(s.copy(characterInteraction = Interaction.CONVERSATION, interactionBeforeConversation = s.characterInteraction))
+            }
+        }
         if (s.characterInteraction == Interaction.CONVERSATION) {
             Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Extra rundor", style = MaterialTheme.typography.titleSmall, color = Glass.colors.text)
