@@ -7,6 +7,7 @@ import okhttp3.Request
 import se.skrivapp.data.AppSettings
 import se.skrivapp.data.Character
 import se.skrivapp.data.Chat
+import se.skrivapp.data.Gender
 import se.skrivapp.data.Interaction
 import se.skrivapp.data.Likeness
 import se.skrivapp.data.MediaType
@@ -98,6 +99,7 @@ class AiService(private val repo: Repository) {
         if (provider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
         val (system, turns) = PromptBuilder.forCharacter(
             chat, speaker, repo.characters.value, s.userName,
+            userGender = s.userGender,
             canSendImages = chat.allowImages && canGenerateImages(s),
             interaction = s.characterInteraction,
         )
@@ -128,8 +130,11 @@ class AiService(private val repo: Repository) {
         val all = repo.characters.value
         val (description, context) = PromptBuilder.forExHuman(chat, speaker, all, s.userName, s.characterInteraction)
         // Id per chatt och karaktär så att Ex-Humans långtidsminne inte blandar ihop chattar.
-        val bot = ExHumanProfile("${chat.id}:${speaker.id}", speaker.name, description, speaker.appearance)
-        val user = ExHumanProfile("${chat.id}:user", s.userName, "")
+        val bot = ExHumanProfile(
+            "${chat.id}:${speaker.id}", speaker.name, description, speaker.appearance,
+            pronoun = Gender.exHumanPronoun(speaker.gender),
+        )
+        val user = ExHumanProfile("${chat.id}:user", s.userName, "", pronoun = Gender.exHumanPronoun(s.userGender))
         val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages))
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
@@ -350,7 +355,7 @@ class AiService(private val repo: Repository) {
 
     suspend fun speak(character: Character?, text: String): Generated {
         val s = settings
-        val voice = character?.voice?.takeIf { it.isNotBlank() } ?: s.defaultVoice
+        val voice = character?.voice?.takeIf { it.isNotBlank() } ?: defaultVoiceFor(character?.gender, s)
         val model: String
         if (s.ttsProvider == Provider.EXHUMAN) {
             val exVoice = listOf(voice, s.defaultVoice).firstOrNull { it in ExHumanClient.VOICES } ?: "Carolyn"
@@ -378,6 +383,19 @@ class AiService(private val repo: Repository) {
         return Generated(file, Origin(providerName(s.ttsProvider, s), model, "röst: $voice"))
     }
 
+    /**
+     * Röst när karaktären inte har någon egen: en kvinnlig/manlig röst som passar könet,
+     * annars standardrösten från Inställningar.
+     */
+    private fun defaultVoiceFor(gender: String?, s: AppSettings): String {
+        val byGender = when (s.ttsProvider) {
+            Provider.EXHUMAN -> mapOf(Gender.FEMALE to "Carolyn", Gender.MALE to "Ethan")
+            Provider.OPENAI, Provider.CUSTOM -> mapOf(Gender.FEMALE to "nova", Gender.MALE to "onyx")
+            else -> emptyMap() // ElevenLabs: voice-id måste anges av användaren
+        }
+        return gender?.let { byGender[it] } ?: s.defaultVoice
+    }
+
     private fun require(ok: Boolean, message: String) {
         if (!ok) throw AiException(message)
     }
@@ -401,6 +419,7 @@ object PromptBuilder {
         userName: String,
         canSendImages: Boolean = false,
         interaction: String = Interaction.REACT,
+        userGender: String = Gender.UNSPECIFIED,
     ): Pair<String, List<Turn>> {
         val others = chat.participantIds.filter { it != speaker.id }
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
@@ -410,12 +429,15 @@ object PromptBuilder {
             appendLine()
             appendLine("## Om ${speaker.name}")
             appendLine(speaker.persona.ifBlank { "(Ingen beskrivning – hitta på en trovärdig personlighet.)" })
+            if (speaker.gender.isNotBlank()) {
+                appendLine("Kön: ${Gender.swedish(speaker.gender)} (använd \"${Gender.pronounSv(speaker.gender)}\" om dig själv i tredje person).")
+            }
             if (speaker.appearance.isNotBlank()) appendLine("Utseende: ${speaker.appearance}")
             appendLine()
             appendLine("## Övriga i chatten")
-            appendLine("- $userName (människan som skriver i appen)")
+            appendLine("- $userName (människan som skriver i appen${genderNote(userGender)})")
             others.forEach { o ->
-                appendLine("- ${o.name}: ${o.persona.take(300)}")
+                appendLine("- ${o.name}${genderNote(o.gender, leading = " (", trailing = ")")}: ${o.persona.take(300)}")
             }
             if (chat.scenario.isNotBlank()) {
                 appendLine()
@@ -568,7 +590,13 @@ object PromptBuilder {
     fun withDescriptions(prompt: String, people: List<Character>): String {
         val looks = people.mapNotNull { c ->
             val look = c.appearance.ifBlank { c.persona.take(200) }
-            look.takeIf { it.isNotBlank() }?.let { "${c.name} looks like: $it" }
+            val who = Gender.english(c.gender)
+            when {
+                look.isNotBlank() && who.isNotBlank() -> "${c.name} is $who and looks like: $look"
+                look.isNotBlank() -> "${c.name} looks like: $look"
+                who.isNotBlank() -> "${c.name} is $who"
+                else -> null
+            }
         }
         return if (looks.isEmpty()) prompt else "$prompt. ${looks.joinToString(". ")}"
     }
@@ -652,6 +680,11 @@ object PromptBuilder {
             .takeLast(30)
             .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it, all)}" }
         return system to listOf(Turn(Role.USER, transcript.ifBlank { "(Ingen konversation ännu.)" }))
+    }
+
+    private fun genderNote(g: String, leading: String = ", ", trailing: String = ""): String {
+        val sv = Gender.swedish(g)
+        return if (sv.isBlank()) "" else "$leading$sv$trailing"
     }
 
     /** Tar bort ett eventuellt "Namn:" som modellen ibland skriver först. */

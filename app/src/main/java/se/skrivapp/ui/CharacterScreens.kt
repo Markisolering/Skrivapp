@@ -162,7 +162,8 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                         "Generera", icon = Icons.Default.AutoAwesome, enabled = working == null,
                         onClick = {
                             run("Genererar porträtt…") {
-                                val prompt = "Portrait of ${c.name.ifBlank { "a character" }}, " +
+                                val who = se.skrivapp.data.Gender.english(c.gender).let { if (it.isBlank()) "" else "$it, " }
+                                val prompt = "Portrait of ${c.name.ifBlank { "a character" }}, $who" +
                                     c.appearance.ifBlank { c.persona.take(300) } +
                                     ". Head and shoulders, expressive, high quality digital illustration."
                                 val gen = application.ai.generateImage(prompt)
@@ -188,6 +189,7 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
+                GenderPicker(c.gender) { c = c.copy(gender = it) }
                 GlassTextField(
                     value = c.persona, onValueChange = { c = c.copy(persona = it) },
                     label = "Personlighet, bakgrund och sätt att prata",

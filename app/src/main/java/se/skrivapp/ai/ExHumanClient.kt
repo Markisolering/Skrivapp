@@ -30,6 +30,8 @@ data class ExHumanProfile(
     val name: String,
     val description: String,
     val appearance: String = "",
+    /** "she/her", "he/him" eller "they/them" – null = utelämnas. */
+    val pronoun: String? = null,
 )
 
 /** Inställningar för Ex-Human-anrop (se docs.exh.ai). */
@@ -222,11 +224,13 @@ class ExHumanClient(
                 put("name", bot.name)
                 put("description", bot.description)
                 if (bot.appearance.isNotBlank()) put("appearance", bot.appearance)
+                bot.pronoun?.let { put("pronoun", it) }
             })
             put("user_profile", buildJsonObject {
                 put("id", user.id)
                 put("name", user.name)
                 if (user.description.isNotBlank()) put("description", user.description)
+                user.pronoun?.let { put("pronoun", it) }
             })
             // Max 40 meddelanden; tom lista ger karaktärens hälsning.
             put("context", buildJsonArray {
