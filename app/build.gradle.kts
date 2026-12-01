@@ -108,6 +108,8 @@ dependencies {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // Skärmbilder av UI:t på JVM (körs bara med SCREENSHOTS=1).
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation(platform("androidx.compose:compose-bom:2026.06.01"))

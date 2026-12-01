@@ -126,7 +126,7 @@ data class AppSettings(
     val openAiBaseUrl: String = "https://api.openai.com/v1",
     val openAiApiKey: String = "",
     val openAiChatModel: String = "gpt-4.1-mini",
-    val imageModel: String = "gpt-image-1",
+    val imageModel: String = DEFAULT_IMAGE_MODEL,
     val imageSize: String = "1024x1024",
     val videoModel: String = "sora-2",
     val videoSeconds: String = "4",
@@ -166,6 +166,11 @@ data class AppSettings(
     /** GitHub-token med läsrätt till repot (behövs eftersom repot är privat). */
     val githubToken: String = "",
 )
+
+const val DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare"
+
+/** Modeller som pensionerats hos OpenAI och byts ut automatiskt vid start. */
+val RETIRED_MODELS = mapOf("gpt-image-1" to DEFAULT_IMAGE_MODEL, "dall-e-2" to DEFAULT_IMAGE_MODEL, "dall-e-3" to DEFAULT_IMAGE_MODEL)
 
 const val DEFAULT_SPICY_JSON = """{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}"""
 

@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -154,12 +156,9 @@ private fun OpenAiTab(s: AppSettings, set: (AppSettings) -> Unit) {
         FieldRow("API-nyckel", s.openAiApiKey, secret = true) { set(s.copy(openAiApiKey = it.trim())) }
         FieldRow("Bas-URL", s.openAiBaseUrl, type = KeyboardType.Uri) { set(s.copy(openAiBaseUrl = it.trim())) }
     }
-    GlassSection("Modeller") {
-        FieldRow("Chatt", s.openAiChatModel) { set(s.copy(openAiChatModel = it)) }
-        FieldRow("Bild", s.imageModel) { set(s.copy(imageModel = it)) }
-        FieldRow("Röst", s.openAiTtsModel) { set(s.copy(openAiTtsModel = it)) }
-        FieldRow("Video", s.videoModel) { set(s.copy(videoModel = it)) }
-    }
+    ModelsSection(Provider.OPENAI, s, s.openAiChatModel, s.imageModel, s.openAiTtsModel, s.videoModel,
+        onChat = { set(s.copy(openAiChatModel = it)) }, onImage = { set(s.copy(imageModel = it)) },
+        onTts = { set(s.copy(openAiTtsModel = it)) }, onVideo = { set(s.copy(videoModel = it)) })
     MediaFormatSection(s, set)
 }
 
@@ -200,12 +199,9 @@ private fun CustomTab(s: AppSettings, set: (AppSettings) -> Unit) {
         }
         FieldRow("API-nyckel", s.customApiKey, secret = true) { set(s.copy(customApiKey = it.trim())) }
     }
-    GlassSection("Modeller") {
-        FieldRow("Chatt", s.customChatModel, placeholder = "t.ex. meta-llama/llama-3.3-70b") { set(s.copy(customChatModel = it)) }
-        FieldRow("Bild", s.customImageModel) { set(s.copy(customImageModel = it)) }
-        FieldRow("Röst", s.customTtsModel) { set(s.copy(customTtsModel = it)) }
-        FieldRow("Video", s.customVideoModel) { set(s.copy(customVideoModel = it)) }
-    }
+    ModelsSection(Provider.CUSTOM, s, s.customChatModel, s.customImageModel, s.customTtsModel, s.customVideoModel,
+        onChat = { set(s.copy(customChatModel = it)) }, onImage = { set(s.copy(customImageModel = it)) },
+        onTts = { set(s.copy(customTtsModel = it)) }, onVideo = { set(s.copy(customVideoModel = it)) })
     MediaFormatSection(s, set)
 }
 
@@ -265,6 +261,43 @@ private fun ExHumanTab(s: AppSettings, set: (AppSettings) -> Unit) {
 
 // ---------------------------------------------------------------------------- byggstenar
 
+/** Modellfält med knapp som hämtar de modeller kontot har tillgång till. */
+@Composable
+private fun ModelsSection(
+    provider: String,
+    s: AppSettings,
+    chat: String, image: String, tts: String, video: String,
+    onChat: (String) -> Unit, onImage: (String) -> Unit, onTts: (String) -> Unit, onVideo: (String) -> Unit,
+) {
+    val ai = app().ai
+    val scope = rememberCoroutineScope()
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val isImage: (String) -> Boolean = { "image" in it || "dall-e" in it }
+    val isTts: (String) -> Boolean = { "tts" in it }
+    val isVideo: (String) -> Boolean = { "sora" in it || "video" in it }
+    GlassSection(
+        "Modeller",
+        footer = status ?: "Tryck \"Hämta mina modeller\" för att välja bland de modeller din nyckel har tillgång till.",
+    ) {
+        ChoiceRow("Chatt", chat, models.filterNot { isImage(it) || isTts(it) || isVideo(it) || "embedding" in it || "whisper" in it || "moderation" in it }, onChat)
+        ChoiceRow("Bild", image, models.filter(isImage), onImage)
+        ChoiceRow("Röst", tts, models.filter(isTts), onTts)
+        ChoiceRow("Video", video, models.filter(isVideo), onVideo)
+        Box(Modifier.padding(vertical = 10.dp)) {
+            GlassButton("Hämta mina modeller", onClick = {
+                status = "Hämtar…"
+                scope.launch {
+                    status = runCatching { ai.availableModels(provider, s) }.fold(
+                        { models = it; "Hittade ${it.size} modeller. Tryck på pilen vid ett fält för att välja." },
+                        { "Kunde inte hämta modeller: ${it.message}" },
+                    )
+                }
+            })
+        }
+    }
+}
+
 @Composable
 private fun FieldRow(
     label: String,
@@ -289,7 +322,9 @@ private fun ChoiceRow(label: String, value: String, options: List<String>, onCha
         GlassTextField(
             value = value, onValueChange = onChange, label = label,
             modifier = Modifier.padding(vertical = 8.dp),
-            trailing = { GlassIconButtonPlain(Icons.Default.ArrowDropDown, "Välj") { open = true } },
+            trailing = if (options.isNotEmpty()) {
+                { GlassIconButtonPlain(Icons.Default.ArrowDropDown, "Välj") { open = true } }
+            } else null,
         )
         GlassMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { onChange(o); open = false }) }

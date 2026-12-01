@@ -19,6 +19,8 @@ Appen kan också generera bilder, videor och röster.
   Varje karaktär kan ha en egen röst.
 - Håll fingret på ett meddelande för att se **vilken AI som skrev texten, gjorde bilden/videon eller läste upp
   den** (leverantör och modell), och för att kopiera, redigera, radera eller generera ett nytt svar.
+- **Karaktärerna kan skicka bilder**: be om en bild i chatten ("skicka en bild på…"), så skriver
+  karaktären en bildbeskrivning som appen gör om till en riktig bild med din bildtjänst.
 - **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
   karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
   den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.
@@ -31,7 +33,7 @@ Under *Allmänt → Vem gör vad* väljer du vilken leverantör som sköter text
 | Flik | Används till |
 |---|---|
 | **Anthropic** | Text med Claude (officiell SDK). Standard: `claude-opus-5-5`, effort `low`. |
-| **OpenAI** | Text, bild (`gpt-image-1`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). |
+| **OpenAI** | Text, bild (`gpt-image-2.5-flare`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). Tryck **Hämta mina modeller** för att välja bland kontots modeller. Om en modell pensioneras byter appen automatiskt till en tillgänglig och sparar valet. |
 | **Egen AI** | "Ospecificerad AI": valfri tjänst med OpenAI-kompatibelt API (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, Ollama …). Egen bas-URL, nyckel och modeller för text, bild, röst och video. |
 | **Ex-Human** | Text via Ex-Humans karaktärs-API (`/chatbot/v3/response`). Karaktärens personlighet skickas som profil och chatten som historik. Svarar API:t med en bild visas den i chatten. **Spicy-läge (18+)** skickar med extra fält (standard `{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}`) – parametern är inte publikt dokumenterad och kan ändras i appen. |
 | ElevenLabs | Röst (väljs under Allmänt). |

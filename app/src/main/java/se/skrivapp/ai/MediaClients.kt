@@ -21,13 +21,56 @@ import java.util.Base64
 
 private val json = Json { ignoreUnknownKeys = true }
 
-private fun Response.requireOk(what: String): Response {
+private fun Response.requireOk(what: String, model: String? = null): Response {
     if (!isSuccessful) {
-        val err = body?.string()?.take(500)
+        val err = body?.string()?.take(500).orEmpty()
         close()
+        if (model != null && (code == 400 || code == 404) && looksLikeMissingModel(err)) {
+            throw ModelNotFoundException(model, "$what: modellen \"$model\" finns inte (längre) hos leverantören.")
+        }
         throw AiException("$what misslyckades ($code): $err")
     }
     return this
+}
+
+internal fun looksLikeMissingModel(body: String): Boolean {
+    val b = body.lowercase()
+    return "does not exist" in b || "model_not_found" in b || "unknown model" in b ||
+        ("invalid_value" in b && "\"param\": \"model\"" in b) || ("not found" in b && "model" in b)
+}
+
+/** Hämtar listan över modeller som nyckeln har tillgång till (GET /models). */
+suspend fun listModels(http: OkHttpClient, baseUrl: String, apiKey: String): List<String> = withContext(Dispatchers.IO) {
+    val req = Request.Builder().url(baseUrl.trimEnd('/') + "/models")
+        .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+        .get().build()
+    http.newCall(req).execute().requireOk("Hämtning av modeller").use { resp ->
+        val root = json.parseToJsonElement(resp.body!!.string()).jsonObject
+        root["data"]?.jsonArray?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }.orEmpty().sorted()
+    }
+}
+
+/** Väljer en ersättningsmodell av rätt slag ur en lista med tillgängliga modeller. */
+object ModelPicker {
+    enum class Kind { IMAGE, TTS, VIDEO }
+
+    private val preferred = mapOf(
+        Kind.IMAGE to listOf("gpt-image-2.5-flare", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini"),
+        Kind.TTS to listOf("gpt-4o-mini-tts", "tts-1-hd", "tts-1"),
+        Kind.VIDEO to listOf("sora-2", "sora-2-pro"),
+    )
+
+    fun pick(kind: Kind, available: List<String>, exclude: String? = null): String? {
+        val ok = available.filter { it != exclude }
+        preferred.getValue(kind).firstOrNull { it in ok }?.let { return it }
+        val match: (String) -> Boolean = when (kind) {
+            Kind.IMAGE -> { id -> "image" in id || "dall-e" in id }
+            Kind.TTS -> { id -> "tts" in id }
+            Kind.VIDEO -> { id -> "sora" in id || "video" in id }
+        }
+        // Nyaste först (högst versionsnummer i sorteringen).
+        return ok.filter(match).sortedDescending().firstOrNull()
+    }
 }
 
 /**
@@ -55,7 +98,7 @@ class OpenAiMediaClient(
         val obj = http.newCall(
             req("/images/generations")
                 .post(body.toString().toRequestBody(OpenAiCompatibleBackend.JSON_TYPE)).build()
-        ).execute().requireOk("Bildgenerering").use { json.parseToJsonElement(it.body!!.string()).jsonObject }
+        ).execute().requireOk("Bildgenerering", model).use { json.parseToJsonElement(it.body!!.string()).jsonObject }
 
         val first = obj["data"]?.jsonArray?.firstOrNull()?.jsonObject
             ?: throw AiException("Bild-API:t returnerade ingen bild.")
@@ -79,7 +122,7 @@ class OpenAiMediaClient(
         }
         http.newCall(
             req("/audio/speech").post(body.toString().toRequestBody(OpenAiCompatibleBackend.JSON_TYPE)).build()
-        ).execute().requireOk("Röstgenerering").use { it.body!!.bytes() }
+        ).execute().requireOk("Röstgenerering", model).use { it.body!!.bytes() }
     }
 
     /**
@@ -102,7 +145,7 @@ class OpenAiMediaClient(
             }
             .build()
         var job: JsonObject = http.newCall(req("/videos").post(form).build()).execute()
-            .requireOk("Start av videogenerering").use { json.parseToJsonElement(it.body!!.string()).jsonObject }
+            .requireOk("Start av videogenerering", model).use { json.parseToJsonElement(it.body!!.string()).jsonObject }
         val id = job["id"]?.jsonPrimitive?.contentOrNull
             ?: throw AiException("Video-API:t returnerade inget id.")
 
