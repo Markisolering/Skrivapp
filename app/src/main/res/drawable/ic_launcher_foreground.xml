@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Två pratbubblor i glas (gruppchatt) med en gnista (AI). Allt inom säkra zonen 22–86. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Skalad och centrerad så att allt ryms i den säkra zonen (66dp-cirkeln). -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.8" android:scaleY="0.8"
+        android:translateY="-2.5" android:translateX="0.5">
+
+    <!-- Bakre bubbla: frostat glas -->
+    <path android:pathData="M56,27h16a13,13 0 0 1 13,13v6a13,13 0 0 1 -6.5,11.3l2.5,7.7l-8.6,-6h-16.4a13,13 0 0 1 -13,-13v-6a13,13 0 0 1 13,-13z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="56" android:startY="27" android:endX="72" android:endY="60">
+                <item android:offset="0" android:color="#B3FFFFFF" />
+                <item android:offset="1" android:color="#59FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Ljus kant på bakre bubblan -->
+    <path android:pathData="M56,27h16a13,13 0 0 1 13,13v6a13,13 0 0 1 -6.5,11.3l2.5,7.7l-8.6,-6h-16.4a13,13 0 0 1 -13,-13v-6a13,13 0 0 1 13,-13z"
+        android:strokeWidth="0.8" android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="56" android:startY="27" android:endX="70" android:endY="62">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="1" android:color="#33FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Skugga under främre bubblan -->
+    <path android:pathData="M38,44h20a15,15 0 0 1 15,15v5a15,15 0 0 1 -15,15h-17l-11,8l2.6,-9.6a15,15 0 0 1 -9.6,-13.4v-5a15,15 0 0 1 15,-15z"
+        android:fillColor="#33301A70" android:strokeWidth="0" />
+
+    <!-- Främre bubbla: ljust, blankt glas -->
+    <path android:pathData="M37,42h20a15,15 0 0 1 15,15v5a15,15 0 0 1 -15,15h-17l-11,8l2.6,-9.6a15,15 0 0 1 -9.6,-13.4v-5a15,15 0 0 1 15,-15z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="37" android:startY="42" android:endX="57" android:endY="85">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="1" android:color="#FFEDE6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Glansreflex i övre delen av främre bubblan -->
+    <path android:pathData="M37,44.5h20a12.5,12.5 0 0 1 12.2,9.8c-9,-2.6 -24,-2.6 -44.4,0a12.5,12.5 0 0 1 12.2,-9.8z"
+        android:fillColor="#66FFFFFF" />
+
+    <!-- Gnista (AI) -->
+    <path android:pathData="M45,48.5C46.3,55.6 47.9,57.2 55,58.5C47.9,59.8 46.3,61.4 45,68.5C43.7,61.4 42.1,59.8 35,58.5C42.1,57.2 43.7,55.6 45,48.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="35" android:startY="48.5" android:endX="55" android:endY="68.5">
+                <item android:offset="0" android:color="#FF5B4BE0" />
+                <item android:offset="1" android:color="#FFE0569A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M58.5,50C59.1,53.2 59.8,53.9 63,54.5C59.8,55.1 59.1,55.8 58.5,59C57.9,55.8 57.2,55.1 54,54.5C57.2,53.9 57.9,53.2 58.5,50Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="50" android:endX="63" android:endY="59">
+                <item android:offset="0" android:color="#FF8A5CE8" />
+                <item android:offset="1" android:color="#FFFF7FAE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    </group>
+</vector>

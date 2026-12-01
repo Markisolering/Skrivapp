@@ -128,6 +128,48 @@ class ScreenshotTest {
         shot("9-arkiv") { ArchiveScreen({}, {}) }
     }
 
+    @Test fun appIcon() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val px = 384
+        val out = Bitmap.createBitmap(px * 4 + 60, px + 20, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(0xFF2B2B33.toInt())
+        fun layer(id: Int, c: android.graphics.Canvas, tint: Int? = null) {
+            val d = ctx.getDrawable(id)!!.mutate()
+            // Adaptiva ikoner är 108dp där 72dp syns: skala upp så att de inre 72dp fyller ytan.
+            val extra = px * 18 / 72
+            d.setBounds(-extra, -extra, px + extra, px + extra)
+            if (tint != null) d.setTint(tint)
+            d.draw(c)
+        }
+        fun icon(x: Int, mask: android.graphics.Path, mono: Boolean = false) {
+            val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.clipPath(mask)
+            if (mono) {
+                c.drawColor(0xFF3A3F55.toInt())
+                layer(se.skrivapp.R.drawable.ic_launcher_monochrome, c, 0xFFD0D8FF.toInt())
+            } else {
+                layer(se.skrivapp.R.drawable.ic_launcher_background, c)
+                layer(se.skrivapp.R.drawable.ic_launcher_foreground, c)
+            }
+            canvas.drawBitmap(bmp, x.toFloat(), 10f, null)
+        }
+        val circle = android.graphics.Path().apply { addCircle(px / 2f, px / 2f, px / 2f, android.graphics.Path.Direction.CW) }
+        val squircle = android.graphics.Path().apply {
+            addRoundRect(0f, 0f, px.toFloat(), px.toFloat(), px * 0.28f, px * 0.28f, android.graphics.Path.Direction.CW)
+        }
+        icon(10, circle)
+        icon(px + 25, squircle)
+        icon(2 * px + 40, circle, mono = true)
+        // Notisikonen (vit på mörkt), uppskalad.
+        val n = ctx.getDrawable(se.skrivapp.R.drawable.ic_notification)!!
+        n.setBounds(3 * px + 50 + px / 4, 10 + px / 4, 3 * px + 50 + px * 3 / 4, 10 + px * 3 / 4)
+        n.draw(canvas)
+        File("build/screens").mkdirs()
+        File("build/screens/0-appikon.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun characterEdit() {
         val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
         val id = app.repo.characters.value[0].id
