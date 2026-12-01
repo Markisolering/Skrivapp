@@ -156,10 +156,16 @@ class ChatEngine(
             )
         }
 
-        if (imagePrompt != null) {
+        if (imagePrompt != null) run replyAsImage@{
             setStatus(chatId, "${speaker.name} skickar en bild…")
             try {
                 val prepared = ai.prepareImage(imagePrompt, current(chatId), sender = speaker)
+                // Finns alla på bilden redan med på en bild i den här omgången (de är tillsammans)
+                // behövs ingen ny – en bild räcker. Är de på olika platser får var och en skicka sin.
+                if (alreadyPictured(chatId, msg.id, prepared.people)) {
+                    updateMessage(chatId, msg.id) { it.copy(pending = false, text = it.text.ifBlank { "📷 ↑" }) }
+                    return@replyAsImage
+                }
                 val gen = ai.generateImage(prepared.prompt, references = prepared.references)
                 updateMessage(chatId, msg.id) {
                     it.copy(
@@ -185,6 +191,26 @@ class ChatEngine(
         if (current(chatId)?.autoSpeak == true && result.text.isNotBlank()) {
             setStatus(chatId, "${speaker.name} pratar…")
             speakInternal(chatId, msg.id, waitForEnd = true)
+        }
+    }
+
+    /**
+     * Är alla [people] redan med på en bild som skickats i den här omgången
+     * (efter ditt senaste meddelande)?
+     */
+    private fun alreadyPictured(chatId: String, exceptId: String, people: List<String>): Boolean =
+        alreadyPictured(current(chatId)?.messages.orEmpty(), exceptId, people)
+
+    companion object {
+        /** Ren funktion (testbar): är alla [people] redan med på en bild sedan ditt senaste meddelande? */
+        fun alreadyPictured(messages: List<Message>, exceptId: String, people: List<String>): Boolean {
+            if (people.isEmpty()) return false
+            val roundStart = messages.indexOfLast { it.sender == Sender.USER && it.media == null } + 1
+            val pictured = messages.drop(roundStart)
+                .filter { it.id != exceptId && it.media?.type == MediaType.IMAGE }
+                .flatMap { it.media!!.people }
+                .toSet()
+            return pictured.containsAll(people)
         }
     }
 

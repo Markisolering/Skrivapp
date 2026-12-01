@@ -417,6 +417,12 @@ object PromptBuilder {
                 appendLine("Beskrivningen ska vara på engelska, konkret och visuell (motiv, miljö, ljus, stil).")
                 appendLine("Skriv namnet på varje person som är med på bilden (även ditt eget om du är med).")
                 appendLine("Högst en bild per replik.")
+                if (others.isNotEmpty()) {
+                    appendLine("Flera i chatten kan bli ombedda om en bild samtidigt:")
+                    appendLine("- Är ni på samma plats: ta med alla som är där på EN bild. Har någon annan redan skickat")
+                    appendLine("  en bild där du är med, skicka ingen egen – kommentera deras bild i stället.")
+                    appendLine("- Är ni på olika platser: skicka en bild på dig själv där du är.")
+                }
                 appendLine("Låtsas aldrig skicka en bild med bara ord – använd raden ovan.")
             }
         }
@@ -437,7 +443,7 @@ object PromptBuilder {
             .forEach { m ->
                 val name = senderName(m, all, userName)
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
-                val content = describe(m)
+                val content = describe(m, all)
                 if (content.isBlank()) return@forEach
                 when {
                     own && m.media == null -> add(Role.ASSISTANT, content)
@@ -477,7 +483,7 @@ object PromptBuilder {
         val context = chat.messages
             .filter { !it.pending && !it.error && it.sender != Sender.SYSTEM }
             .mapNotNull { m ->
-                val content = describe(m).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val content = describe(m, all).takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
                 when {
                     own && m.media?.type == MediaType.IMAGE -> ExHumanTurn("bot", m.text.ifBlank { "📷" }, m.media.prompt)
@@ -541,7 +547,7 @@ object PromptBuilder {
         val transcript = chat?.messages.orEmpty()
             .filter { !it.pending && !it.error }
             .takeLast(25)
-            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it)}" }
+            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it, all)}" }
         return system to listOf(Turn(Role.USER, "Recent chat:\n${transcript.ifBlank { "(empty)" }}\n\nImage prompt to rewrite:\n$prompt"))
     }
 
@@ -573,7 +579,7 @@ object PromptBuilder {
         val transcript = chat.messages
             .filter { !it.pending && !it.error }
             .takeLast(30)
-            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it)}" }
+            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it, all)}" }
         return system to listOf(Turn(Role.USER, transcript.ifBlank { "(Ingen konversation ännu.)" }))
     }
 
@@ -591,10 +597,12 @@ object PromptBuilder {
         Sender.SYSTEM -> "Berättare"
     }
 
-    private fun describe(m: Message): String {
+    private fun describe(m: Message, all: List<Character> = emptyList()): String {
         val media = m.media?.let {
             val kind = if (it.type == MediaType.IMAGE) "bild" else "video"
-            "(skickade en $kind: ${it.prompt})"
+            val who = it.people.mapNotNull { id -> all.firstOrNull { c -> c.id == id }?.name }
+            val withWho = if (who.isNotEmpty()) "; med på bilden: ${who.joinToString(", ")}" else ""
+            "(skickade en $kind: ${it.prompt}$withWho)"
         }
         return listOfNotNull(m.text.takeIf { it.isNotBlank() }, media).joinToString(" ")
     }
