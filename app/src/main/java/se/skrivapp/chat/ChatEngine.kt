@@ -157,8 +157,18 @@ class ChatEngine(
             updateMessage(chatId, msg.id, persist = false) { it.copy(text = ImageTag.visible(sb.toString())) }
         }
         // Karaktären kan be om en bild med "[BILD: …]" i sin replik.
-        val imagePrompt = ImageTag.prompt(result.text)?.takeIf { current(chatId)?.allowImages != false }
+        val allowImages = current(chatId)?.allowImages != false
+        var imagePrompt = ImageTag.prompt(result.text)?.takeIf { allowImages }
         val replyText = ImageTag.strip(result.text)
+
+        // Reserv: du bad om en bild och karaktären säger att den skickar en men glömde raden
+        // [BILD: …] – skapa bilden ändå (högst en sådan per omgång).
+        if (imagePrompt == null && allowImages && replyText.isNotBlank() && ai.canGenerateImages() &&
+            userAskedForImage(chatId) && ImageTag.claimsSending(replyText) && !imageSentThisRound(chatId, msg.id)
+        ) {
+            setStatus(chatId, "${speaker.name} skickar en bild…")
+            imagePrompt = runCatching { ai.imagePromptFromReply(current(chatId) ?: chat, speaker, replyText) }.getOrNull()
+        }
         val finalText = when {
             replyText.isNotBlank() -> replyText
             imagePrompt != null -> ""
@@ -194,7 +204,11 @@ class ChatEngine(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                updateMessage(chatId, msg.id) { it.copy(pending = false, text = it.text.ifBlank { "(Bilden kunde inte skapas.)" }) }
+                // Visa orsaken i meddelandet så att den inte bara blinkar förbi.
+                val reason = "⚠️ Bilden kunde inte skapas: ${e.message ?: e.javaClass.simpleName}"
+                updateMessage(chatId, msg.id) {
+                    it.copy(pending = false, text = if (it.text.isBlank()) reason else it.text + "\n\n" + reason)
+                }
                 setError(chatId, "${speaker.name} kunde inte skicka bilden: ${e.message}")
             }
         }
@@ -216,6 +230,18 @@ class ChatEngine(
      * Är alla [people] redan med på en bild som skickats i den här omgången
      * (efter ditt senaste meddelande)?
      */
+    /** Bad du om en bild i ditt senaste meddelande? */
+    private fun userAskedForImage(chatId: String): Boolean =
+        current(chatId)?.messages?.lastOrNull { it.sender == Sender.USER && it.media == null }
+            ?.let { ImageTag.asksForImage(it.text) } == true
+
+    /** Har någon redan skickat en bild sedan ditt senaste meddelande? */
+    private fun imageSentThisRound(chatId: String, exceptId: String): Boolean {
+        val msgs = current(chatId)?.messages ?: return false
+        val start = msgs.indexOfLast { it.sender == Sender.USER && it.media == null } + 1
+        return msgs.drop(start).any { it.id != exceptId && it.media?.type == MediaType.IMAGE }
+    }
+
     private fun alreadyPictured(chatId: String, exceptId: String, people: List<String>): Boolean =
         alreadyPictured(current(chatId)?.messages.orEmpty(), exceptId, people)
 
