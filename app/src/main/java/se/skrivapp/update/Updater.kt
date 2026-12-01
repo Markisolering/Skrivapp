@@ -62,12 +62,16 @@ class Updater(private val context: Context, private val repo: Repository) {
 
     /** Returnerar en nyare version, eller null om appen redan är uppdaterad. */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
-        if (!hasToken) throw UpdateException("Lägg in en GitHub-token under Inställningar → Uppdateringar.")
+        // Publikt repo: ingen token behövs. En token används bara om den finns (privat repo / högre gräns).
         val url = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
         val body = http.newCall(api(url).get().build()).execute().use { resp ->
             when {
                 resp.code == 404 -> throw UpdateException(
-                    "Ingen version hittades. Antingen har ingen release byggts ännu, eller så saknar token läsrätt till repot."
+                    if (hasToken) "Ingen version hittades. Antingen har ingen release byggts ännu, eller så saknar token läsrätt till repot."
+                    else "Ingen version hittades. Om repot är privat behövs en GitHub-token under Inställningar → Uppdateringar."
+                )
+                resp.code == 403 && !hasToken -> throw UpdateException(
+                    "GitHub begränsar antalet sökningar just nu. Försök igen om en stund, eller lägg in en GitHub-token."
                 )
                 resp.code == 401 || resp.code == 403 -> throw UpdateException("GitHub nekade åtkomst (${resp.code}). Kontrollera din token.")
                 !resp.isSuccessful -> throw UpdateException("GitHub svarade ${resp.code}.")

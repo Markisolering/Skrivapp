@@ -66,20 +66,20 @@ Skärmbilder kan renderas utan telefon: `SCREENSHOTS=1 ./gradlew testDebugUnitTe
 
 ## Uppdatera appen
 
-1. Skapa en GitHub-token: github.com → Settings → Developer settings → **Fine-grained tokens**.
-   Välj bara repot *Skrivapp* och ge behörigheten **Contents: Read-only**.
-2. Klistra in den i appen under **Inställningar → Uppdateringar**.
-3. Gå till **Inställningar → Allmänt → Uppdateringar** och tryck **Uppdatera appen**. Appen söker
+1. Ingen token behövs eftersom repot är publikt. (Görs repot privat igen: skapa en Fine-grained token med
+   **Contents: Read-only** och klistra in den under **Inställningar → Uppdateringar**.)
+2. Gå till **Inställningar → Allmänt → Uppdateringar** och tryck **Uppdatera appen**. Appen söker
    också själv vid start och visar en röd prick på kugghjulet när en ny version finns.
-4. Tryck **Ladda ner** och sedan **Installera**. Första gången ber Android dig tillåta att
+3. Tryck **Ladda ner** och sedan **Installera**. Första gången ber Android dig tillåta att
    Skrivapp installerar appar. Dina chattar och karaktärer finns kvar efter uppdateringen.
 
 Så skapas nya versioner: när en PR slås ihop till huvudgrenen bygger GitHub Actions appen och
 publicerar den som en release (`build-N`). Appen jämför N med sin egen version.
 
 Alla byggen signeras med samma nyckel (`app/skrivapp.keystore`), annars kan Android inte
-installera en uppdatering ovanpå den gamla versionen. Nyckeln ligger i repot eftersom repot är
-privat. Om repot någon gång görs publikt bör nyckeln flyttas till GitHub Secrets.
+installera en uppdatering ovanpå den gamla versionen. Nyckeln ligger i repot. Eftersom repot nu är
+publikt kan vem som helst signera en APK med den; installera därför bara Skrivapp via appens egen
+uppdateringsknapp eller från repots Releases.
 
 ## Kodstruktur
 

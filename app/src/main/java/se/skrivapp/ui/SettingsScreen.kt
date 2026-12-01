@@ -129,10 +129,10 @@ private fun GeneralTab(s: AppSettings, set: (AppSettings) -> Unit, hasUpdate: Bo
 
     GlassSection(
         "Uppdateringar",
-        footer = "Repot är privat, så appen behöver en GitHub-token: github.com → Settings → Developer settings → " +
-            "Fine-grained tokens. Välj bara repot ${BuildConfig.UPDATE_REPO} och behörigheten Contents: Read-only.",
+        footer = "Nya versioner hämtas från ${BuildConfig.UPDATE_REPO} på GitHub. Ingen token behövs så länge " +
+            "repot är publikt. Är repot privat: skapa en Fine-grained token med Contents: Read-only.",
     ) {
-        FieldRow("GitHub-token", s.githubToken, secret = true) { set(s.copy(githubToken = it.trim())) }
+        FieldRow("GitHub-token (valfri)", s.githubToken, secret = true) { set(s.copy(githubToken = it.trim())) }
         Row(
             Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
