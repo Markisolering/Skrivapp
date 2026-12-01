@@ -26,6 +26,8 @@ Appen kan också generera bilder, videor och röster.
   som förlaga, och *Chatt-AI:n beskriver* låter chatt-AI:n skriva en uppdaterad beskrivning utifrån chatten.
 - **Arbetar i bakgrunden**: svar, bilder och video fortsätter när du lämnar appen (med en notis), och du
   får en notis när de är klara.
+- **Arkiv** (bildikonen i chattlistan): alla bilder och videor från chattarna och Studio. Tryck för att
+  visa (med vilken AI som gjorde den), håll in för att välja flera. Raderas de här försvinner de överallt.
 - **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
   karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
   den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.

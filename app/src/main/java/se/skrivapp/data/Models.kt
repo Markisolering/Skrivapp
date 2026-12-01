@@ -50,6 +50,15 @@ data class Origin(
     fun label(): String = listOf(provider, model, detail).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
+/** En bild/video i arkivet och var den finns. */
+data class ArchiveEntry(
+    val media: Media,
+    val createdAt: Long,
+    /** Chattens namn eller "Studio". */
+    val source: String,
+    val chatId: String?,
+)
+
 /** En bild eller video skapad i Studio. */
 @Serializable
 data class StudioItem(

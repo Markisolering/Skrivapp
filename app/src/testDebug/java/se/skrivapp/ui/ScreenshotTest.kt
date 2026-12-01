@@ -67,6 +67,29 @@ class ScreenshotTest {
         return chat.id
     }
 
+    private fun solidPng(size: Int, argb: Int): ByteArray {
+        fun chunk(out: java.io.ByteArrayOutputStream, type: String, data: ByteArray) {
+            val d = java.io.DataOutputStream(out)
+            d.writeInt(data.size)
+            val td = type.toByteArray() + data
+            d.write(td)
+            d.writeInt(java.util.zip.CRC32().apply { update(td) }.value.toInt())
+        }
+        val raw = java.io.ByteArrayOutputStream()
+        repeat(size) {
+            raw.write(0)
+            repeat(size) { raw.write(argb shr 16 and 255); raw.write(argb shr 8 and 255); raw.write(argb and 255) }
+        }
+        val idat = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.DeflaterOutputStream(o).use { it.write(raw.toByteArray()) }
+        }.toByteArray()
+        val ihdr = java.nio.ByteBuffer.allocate(13).putInt(size).putInt(size).put(8).put(2).put(0).put(0).put(0).array()
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+        chunk(out, "IHDR", ihdr); chunk(out, "IDAT", idat); chunk(out, "IEND", ByteArray(0))
+        return out.toByteArray()
+    }
+
     @Test fun chatList() { seedChat(); shot("1-chattlista") { ChatListScreen({}, {}, {}) } }
     @Test fun chat() { val id = seedChat(); shot("2-chatt") { ChatScreen(id, {}, {}) } }
     @Test fun chatCollapsed() {
@@ -83,6 +106,26 @@ class ScreenshotTest {
         app.studio.jobs.value = listOf(se.skrivapp.studio.StudioJob(type = se.skrivapp.data.MediaType.VIDEO,
             prompt = "A sea captain in a storm off Gotland, cinematic", status = "Genererar video… 40 %"))
         shot("7-studio") { StudioScreen {} }
+    }
+
+    @Test fun archive() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
+        val colors = listOf(0xFF7C6CFF, 0xFFFF7A59, 0xFF30D158, 0xFF0A84FF, 0xFFFFB340)
+        val paths = colors.mapIndexed { i, c ->
+            // Enfärgad PNG utan Androids kodare (Bitmap.compress kraschar i Robolectric).
+            File(app.filesDir, "img$i.png").apply { writeBytes(solidPng(64, c.toInt())) }.path
+        }
+        paths.forEachIndexed { i, p ->
+            app.repo.addStudioItem(se.skrivapp.data.StudioItem(media = se.skrivapp.data.Media(se.skrivapp.data.MediaType.IMAGE, p, "bild $i")))
+        }
+        // Robolectrics grafik kraschar vid avkodning i bakgrundstrådar – avkoda på testtråden.
+        coil3.SingletonImageLoader.setUnsafe(
+            coil3.ImageLoader.Builder(app)
+                .fetcherCoroutineContext(kotlinx.coroutines.Dispatchers.Unconfined)
+                .decoderCoroutineContext(kotlinx.coroutines.Dispatchers.Unconfined)
+                .build()
+        )
+        shot("9-arkiv") { ArchiveScreen({}, {}) }
     }
 
     @Test fun characterEdit() {

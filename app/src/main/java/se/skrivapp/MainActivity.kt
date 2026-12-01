@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import se.skrivapp.ui.ArchiveScreen
 import se.skrivapp.ui.CharacterEditScreen
 import se.skrivapp.ui.CharactersScreen
 import se.skrivapp.ui.ChatListScreen
@@ -65,7 +66,11 @@ private fun AppNav(openChat: MutableState<String?>) {
                 openCharacters = { nav.navigate("characters") },
                 openSettings = { nav.navigate("settings") },
                 openStudio = { nav.navigate("studio") },
+                openArchive = { nav.navigate("archive") },
             )
+        }
+        composable("archive") {
+            ArchiveScreen(back = { nav.popBackStack() }, openChat = { nav.navigate("chat/$it") })
         }
         composable("studio") {
             StudioScreen(back = { nav.popBackStack() })
