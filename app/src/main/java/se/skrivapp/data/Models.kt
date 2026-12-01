@@ -31,6 +31,29 @@ data class Media(
     val type: MediaType,
     val path: String,
     val prompt: String = "",
+    /** Vilken AI som skapade bilden/videon. */
+    val origin: Origin? = null,
+)
+
+/** Uppgift om vilken AI (leverantör och modell) som skapade något. */
+@Serializable
+data class Origin(
+    /** Visningsnamn, t.ex. "Anthropic", "OpenAI", "Ex-Human". */
+    val provider: String,
+    val model: String = "",
+    /** Extra info, t.ex. röst eller "spicy-läge". */
+    val detail: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+) {
+    fun label(): String = listOf(provider, model, detail).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+/** En bild eller video skapad i Studio. */
+@Serializable
+data class StudioItem(
+    val id: String = newId(),
+    val media: Media,
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 @Serializable
@@ -46,6 +69,12 @@ data class Message(
     val timestamp: Long = System.currentTimeMillis(),
     val pending: Boolean = false,
     val error: Boolean = false,
+    /** Vilken AI som skrev texten. */
+    val origin: Origin? = null,
+    /** Vilken röst-AI som läste upp meddelandet. */
+    val audioOrigin: Origin? = null,
+    /** Texten har ändrats för hand efteråt. */
+    val edited: Boolean = false,
 )
 
 @Serializable
@@ -119,6 +148,13 @@ data class AppSettings(
     val exHumanBaseUrl: String = "https://api.exh.ai",
     /** Låt Ex-Human-karaktärer skicka bilder i sina svar (om API:t returnerar det). */
     val exHumanImages: Boolean = true,
+    /** Spicy-läge (18+): skickar [exHumanSpicyJson] med i varje anrop. */
+    val exHumanSpicy: Boolean = false,
+    /**
+     * Fält som slås ihop med anropet när spicy-läget är på. Ex-Humans exakta
+     * parameter är inte publikt dokumenterad, så den kan ändras i Inställningar.
+     */
+    val exHumanSpicyJson: String = DEFAULT_SPICY_JSON,
 
     // --- ElevenLabs ---
     val elevenLabsApiKey: String = "",
@@ -130,6 +166,8 @@ data class AppSettings(
     /** GitHub-token med läsrätt till repot (behövs eftersom repot är privat). */
     val githubToken: String = "",
 )
+
+const val DEFAULT_SPICY_JSON = """{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}"""
 
 val OPENAI_VOICES = listOf(
     "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse",

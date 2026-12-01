@@ -164,8 +164,8 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                                 val prompt = "Portrait of ${c.name.ifBlank { "a character" }}, " +
                                     c.appearance.ifBlank { c.persona.take(300) } +
                                     ". Head and shoulders, expressive, high quality digital illustration."
-                                val file = application.ai.generateImage(prompt)
-                                c = c.copy(avatarPath = file.absolutePath)
+                                val gen = application.ai.generateImage(prompt)
+                                c = c.copy(avatarPath = gen.file.absolutePath)
                             }
                         },
                     )
@@ -216,8 +216,8 @@ fun CharacterEditScreen(characterId: String, back: () -> Unit) {
                         onClick = {
                             run("Skapar röstprov…") {
                                 val file = application.ai.speak(c, "Hej! Jag heter ${c.name.ifBlank { "ingen alls" }}. Trevligt att träffas.")
-                                AudioPlayer.playAndWait(file.absolutePath)
-                                file.delete()
+                                AudioPlayer.playAndWait(file.file.absolutePath)
+                                file.file.delete()
                             }
                         },
                     )

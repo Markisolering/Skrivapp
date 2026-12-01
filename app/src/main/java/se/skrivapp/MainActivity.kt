@@ -13,6 +13,7 @@ import se.skrivapp.ui.CharactersScreen
 import se.skrivapp.ui.ChatListScreen
 import se.skrivapp.ui.ChatScreen
 import se.skrivapp.ui.SettingsScreen
+import se.skrivapp.ui.StudioScreen
 import se.skrivapp.ui.theme.SkrivTheme
 
 class MainActivity : ComponentActivity() {
@@ -32,7 +33,11 @@ private fun AppNav() {
                 openChat = { nav.navigate("chat/$it") },
                 openCharacters = { nav.navigate("characters") },
                 openSettings = { nav.navigate("settings") },
+                openStudio = { nav.navigate("studio") },
             )
+        }
+        composable("studio") {
+            StudioScreen(back = { nav.popBackStack() })
         }
         composable("chat/{id}") { entry ->
             ChatScreen(

@@ -1,0 +1,110 @@
+package se.skrivapp.studio
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import se.skrivapp.ai.AiService
+import se.skrivapp.data.Media
+import se.skrivapp.data.MediaType
+import se.skrivapp.data.Repository
+import se.skrivapp.data.StudioItem
+import se.skrivapp.data.newId
+import java.io.File
+
+/** En pågående generering i Studio. */
+data class StudioJob(
+    val id: String = newId(),
+    val type: MediaType,
+    val prompt: String,
+    val status: String,
+    val error: String? = null,
+)
+
+/**
+ * Bild- och videogenerering fristående från chattarna. Jobben körs i appens
+ * egen scope, så de fortsätter även om man lämnar Studio-skärmen.
+ */
+class Studio(private val repo: Repository, private val ai: AiService) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val running = mutableMapOf<String, Job>()
+
+    val jobs = MutableStateFlow<List<StudioJob>>(emptyList())
+
+    fun generate(type: MediaType, prompt: String) {
+        val job = StudioJob(
+            type = type,
+            prompt = prompt,
+            status = if (type == MediaType.IMAGE) "Genererar bild…" else "Genererar video… (kan ta några minuter)",
+        )
+        jobs.update { listOf(job) + it }
+        running[job.id] = scope.launch {
+            try {
+                val gen = when (type) {
+                    MediaType.IMAGE -> ai.generateImage(prompt)
+                    MediaType.VIDEO -> ai.generateVideo(prompt) { p -> setStatus(job.id, "Genererar video… $p %") }
+                }
+                repo.addStudioItem(StudioItem(media = Media(type, gen.file.absolutePath, prompt, gen.origin)))
+                jobs.update { list -> list.filterNot { it.id == job.id } }
+            } catch (e: CancellationException) {
+                jobs.update { list -> list.filterNot { it.id == job.id } }
+                throw e
+            } catch (e: Exception) {
+                jobs.update { list ->
+                    list.map { if (it.id == job.id) it.copy(error = e.message ?: "Något gick fel", status = "Misslyckades") else it }
+                }
+            } finally {
+                running.remove(job.id)
+            }
+        }
+    }
+
+    private fun setStatus(id: String, status: String) =
+        jobs.update { list -> list.map { if (it.id == id) it.copy(status = status) else it } }
+
+    /** Avbryter ett pågående jobb eller tar bort ett misslyckat. */
+    fun dismiss(id: String) {
+        running.remove(id)?.cancel()
+        jobs.update { list -> list.filterNot { it.id == id } }
+    }
+
+    fun retry(job: StudioJob) {
+        dismiss(job.id)
+        generate(job.type, job.prompt)
+    }
+
+    companion object {
+        /** Sparar en bild/video i telefonens galleri (Bilder/Skrivapp eller Filmer/Skrivapp). */
+        suspend fun saveToGallery(context: Context, file: File, type: MediaType): Unit = withContext(Dispatchers.IO) {
+            val isImage = type == MediaType.IMAGE
+            val collection = if (isImage) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "Skrivapp-${System.currentTimeMillis()}.${file.extension}")
+                put(MediaStore.MediaColumns.MIME_TYPE, if (isImage) "image/png" else "video/mp4")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val dir = if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$dir/Skrivapp")
+                }
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(collection, values) ?: error("Kunde inte skapa filen i galleriet.")
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                ?: error("Kunde inte skriva till galleriet.")
+        }
+    }
+}

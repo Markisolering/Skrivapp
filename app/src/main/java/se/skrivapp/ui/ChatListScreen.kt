@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ fun ChatListScreen(
     openChat: (String) -> Unit,
     openCharacters: () -> Unit,
     openSettings: () -> Unit,
+    openStudio: () -> Unit = {},
 ) {
     val application = app()
     val repo = application.repo
@@ -69,6 +71,7 @@ fun ChatListScreen(
     GlassScaffold(
         title = "Chattar",
         actions = {
+            GlassIconButton(Icons.Default.AutoAwesome, "Studio – skapa bilder och video", openStudio)
             GlassIconButton(Icons.Default.Groups, "Karaktärer", openCharacters)
             GlassIconButton(Icons.Default.Settings, "Inställningar", openSettings, badge = update != null)
         },

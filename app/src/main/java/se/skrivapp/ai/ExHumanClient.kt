@@ -37,8 +37,10 @@ class ExHumanClient(
         botDescription: String,
         userName: String,
         context: List<ExHumanTurn>,
+        /** Extra fält som slås ihop med anropet (t.ex. för spicy-läge). */
+        extra: JsonObject? = null,
     ): ExHumanReply = withContext(Dispatchers.IO) {
-        val body = buildJsonObject {
+        val base = buildJsonObject {
             put("bot_profile", buildJsonObject {
                 put("name", botName)
                 put("description", botDescription)
@@ -51,6 +53,7 @@ class ExHumanClient(
                 }
             })
         }
+        val body = if (extra != null) merge(base, extra) else base
         val request = Request.Builder()
             .url("$base/chatbot/v3/response")
             .header("Authorization", "Bearer $apiKey")
@@ -67,6 +70,24 @@ class ExHumanClient(
 
     companion object {
         const val MAX_CONTEXT = 40
+
+        /** Tolkar JSON-texten för spicy-läget. Ogiltig JSON ger ett tydligt fel. */
+        fun parseExtra(text: String): JsonObject? {
+            if (text.isBlank()) return null
+            return runCatching { Json.parseToJsonElement(text) as JsonObject }.getOrElse {
+                throw AiException("Fälten för spicy-läget är inte giltig JSON. Rätta dem under Inställningar → Ex-Human.")
+            }
+        }
+
+        /** Slår ihop två objekt; inre objekt slås ihop rekursivt, annars vinner [extra]. */
+        fun merge(base: JsonObject, extra: JsonObject): JsonObject {
+            val out = base.toMutableMap()
+            for ((k, v) in extra) {
+                val old = out[k]
+                out[k] = if (old is JsonObject && v is JsonObject) merge(old, v) else v
+            }
+            return JsonObject(out)
+        }
 
         private val TEXT_KEYS = listOf("response", "text", "message", "reply", "content", "answer")
 

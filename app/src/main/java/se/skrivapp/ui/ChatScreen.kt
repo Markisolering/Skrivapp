@@ -24,7 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -73,6 +75,7 @@ import se.skrivapp.data.Character
 import se.skrivapp.data.Chat
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
+import se.skrivapp.data.Origin
 import se.skrivapp.data.Sender
 import se.skrivapp.ui.theme.Glass
 import se.skrivapp.ui.theme.characterColor
@@ -273,8 +276,10 @@ private fun MessageList(
     val g = Glass.colors
     val listState = rememberLazyListState()
     val lastText = chat.messages.lastOrNull()?.text?.length ?: 0
-    LaunchedEffect(chat.messages.size, lastText) {
-        if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.size - 1)
+    // Scrolla ner när nya meddelanden kommer och när tangentbordet öppnas.
+    LaunchedEffect(chat.messages.size, lastText, padding.calculateBottomPadding()) {
+        // Scrolla hela vägen ner (även långa meddelanden ska synas helt).
+        if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.size - 1, Int.MAX_VALUE / 2)
     }
     if (chat.messages.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
@@ -602,6 +607,27 @@ private fun MessageActions(
         onDismissRequest = onDismiss,
         title = { Text("Meddelande") },
         text = {
+          Column(
+              Modifier.verticalScroll(rememberScrollState()),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            // Vem/vad skapade meddelandet?
+            if (message.sender == Sender.USER && message.media == null) {
+                OriginCard(listOf("Text" to Origin("Du", detail = if (message.edited) "redigerat" else "")), created = message.timestamp)
+            } else {
+                val rows = buildList {
+                    if (message.text.isNotBlank()) {
+                        add("Text" to (if (message.sender == Sender.USER) Origin("Du") else message.origin))
+                    }
+                    message.media?.let { add((if (it.type == MediaType.IMAGE) "Bild" else "Video") to it.origin) }
+                    if (message.audioPath != null) add("Röst" to message.audioOrigin)
+                }
+                OriginCard(
+                    rows,
+                    created = message.timestamp,
+                    extra = if (message.edited) "Texten har redigerats av dig i efterhand." else null,
+                )
+            }
             Column(Modifier.glass(g, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp)) {
                 val rows = buildList<Pair<String, () -> Unit>> {
                     if (message.text.isNotBlank()) {
@@ -619,6 +645,7 @@ private fun MessageActions(
                 }
                 ActionRow("Radera", g.danger) { onDelete(); onDismiss() }
             }
+          }
         },
         confirmButton = { GlassTextButton(onClick = onDismiss) { Text("Stäng") } },
     )

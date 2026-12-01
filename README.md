@@ -17,7 +17,11 @@ Appen kan också generera bilder, videor och röster.
   prompt utifrån scenen. Du kan välja om bilden eller videon skickas av dig eller av en karaktär.
 - **Röster**: tryck på högtalaren vid ett svar för att höra det, eller slå på *Läs upp svar automatiskt*.
   Varje karaktär kan ha en egen röst.
-- Håll fingret på ett meddelande för att kopiera, redigera, radera eller generera ett nytt svar.
+- Håll fingret på ett meddelande för att se **vilken AI som skrev texten, gjorde bilden/videon eller läste upp
+  den** (leverantör och modell), och för att kopiera, redigera, radera eller generera ett nytt svar.
+- **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
+  karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
+  den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.
 
 ## API:er som stöds
 
@@ -29,7 +33,7 @@ Under *Allmänt → Vem gör vad* väljer du vilken leverantör som sköter text
 | **Anthropic** | Text med Claude (officiell SDK). Standard: `claude-opus-5-5`, effort `low`. |
 | **OpenAI** | Text, bild (`gpt-image-1`), röst (`gpt-4o-mini-tts`) och video (`sora-2`). |
 | **Egen AI** | "Ospecificerad AI": valfri tjänst med OpenAI-kompatibelt API (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, Ollama …). Egen bas-URL, nyckel och modeller för text, bild, röst och video. |
-| **Ex-Human** | Text via Ex-Humans karaktärs-API (`/chatbot/v3/response`). Karaktärens personlighet skickas som profil och chatten som historik. Svarar API:t med en bild visas den i chatten. |
+| **Ex-Human** | Text via Ex-Humans karaktärs-API (`/chatbot/v3/response`). Karaktärens personlighet skickas som profil och chatten som historik. Svarar API:t med en bild visas den i chatten. **Spicy-läge (18+)** skickar med extra fält (standard `{"chat_settings": {"allow_nsfw": true}, "image_settings": {"allow_nsfw": true}}`) – parametern är inte publikt dokumenterad och kan ändras i appen. |
 | ElevenLabs | Röst (väljs under Allmänt). |
 
 För Opus 5.5, Sonnet 5.5 och Fable 5.x används Anthropics *server-side fallback*: om
