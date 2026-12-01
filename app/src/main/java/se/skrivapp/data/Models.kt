@@ -226,6 +226,11 @@ data class AppSettings(
     val grokChatModel: String = "grok-4.7",
     val grokImageModel: String = "grok-imagine-image",
     val grokVideoModel: String = "grok-imagine-video-1.5",
+    /**
+     * Spicy-läge (18+) för Groks chatt. Av = appen ber Grok avböja sexuellt innehåll
+     * (guidelines: nsfw → decline). På = ingen sådan begränsning skickas.
+     */
+    val grokSpicy: Boolean = false,
 
     // --- Ex-Human ---
     val exHumanApiKey: String = "",

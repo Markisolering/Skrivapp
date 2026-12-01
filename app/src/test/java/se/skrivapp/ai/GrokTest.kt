@@ -95,4 +95,67 @@ class GrokTest {
         assertEquals("grok-5", repo.settings.value.grokChatModel) // och sparades
         server.shutdown()
     }
+
+    private fun chatServer(rejectGuidelines: Boolean, bodies: MutableList<String>) = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                bodies += body
+                return if (rejectGuidelines && body.contains("guidelines")) {
+                    MockResponse().setResponseCode(400).setBody("""{"error":"Unknown field: guidelines"}""")
+                } else {
+                    MockResponse().setBody("data: {\"choices\":[{\"delta\":{\"content\":\"Hej\"}}]}\n\ndata: [DONE]\n\n")
+                }
+            }
+        }
+        start()
+    }
+
+    private suspend fun replyWith(server: MockWebServer, spicy: Boolean): ChatResult {
+        val repo = Repository(kotlin.io.path.createTempDirectory().toFile()).apply { load() }
+        repo.saveSettings(repo.settings.value.copy(
+            chatProvider = Provider.GROK, grokApiKey = "k", grokBaseUrl = server.url("/v1").toString(), grokSpicy = spicy,
+        ))
+        val a = Character(id = "a", name = "Astrid")
+        repo.upsertCharacter(a)
+        return AiService(repo).reply(Chat(participantIds = listOf("a")), a) {}
+    }
+
+    @Test
+    fun spicyOffSendsDeclineGuidelines() = runTest {
+        val bodies = mutableListOf<String>()
+        val server = chatServer(rejectGuidelines = false, bodies = bodies)
+        replyWith(server, spicy = false)
+        assertTrue(bodies.single(), bodies.single().contains(
+            "\"guidelines\":[{\"type\":\"policy\",\"category\":\"nsfw\",\"behavior\":\"decline\"}]"
+        ))
+        bodies.clear()
+        replyWith(server, spicy = true)
+        assertFalse(bodies.single().contains("guidelines"))
+        server.shutdown()
+    }
+
+    @Test
+    fun guidelinesRejectedFallsBackWithout() = runTest {
+        val bodies = mutableListOf<String>()
+        val server = chatServer(rejectGuidelines = true, bodies = bodies)
+        val r = replyWith(server, spicy = false)
+        assertEquals("Hej", r.text)
+        assertEquals(2, bodies.size)
+        assertFalse(bodies[1].contains("guidelines"))
+        assertEquals("innehållsbegränsning stöds inte", r.origin?.detail)
+        server.shutdown()
+    }
+
+    @Test
+    fun moderatedImageGivesFriendlyMessage() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(400).setBody(
+            """{"code":"imagine:content-moderated","error":"Generated image rejected by content moderation."}"""
+        ))
+        server.start()
+        val e = runCatching { GrokClient(OkHttpClient(), server.url("/v1").toString(), "k").image("m", "x") }.exceptionOrNull()
+        assertTrue("$e", e is AiException && e.message!!.startsWith("Grok:s innehållsfilter stoppade bilden"))
+        server.shutdown()
+    }
 }

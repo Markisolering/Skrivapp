@@ -303,6 +303,31 @@ private fun GrokTab(s: AppSettings, set: (AppSettings) -> Unit) {
         FieldRow("Bas-URL", s.grokBaseUrl, type = KeyboardType.Uri) { set(s.copy(grokBaseUrl = it.trim())) }
     }
     GrokModelsSection(s, set)
+
+    var confirmAge by remember { mutableStateOf(false) }
+    GlassSection(
+        "Spicy-läge",
+        footer = "Gäller Groks chatt. Av: appen ber Grok avböja sexuellt innehåll (xAI:s guidelines, nsfw → decline). " +
+            "På: ingen sådan begränsning skickas och Grok följer sina vanliga regler. Grok-bilder och video " +
+            "granskas alltid av xAI:s eget filter, oavsett inställning.",
+    ) {
+        GlassToggleRow(
+            "Spicy-läge (18+)", s.grokSpicy,
+            { on -> if (on) confirmAge = true else set(s.copy(grokSpicy = false)) },
+            help = "Tar bort appens begäran om att Grok ska undvika vuxet innehåll i chatten.",
+        )
+    }
+    if (confirmAge) {
+        GlassAlertDialog(
+            onDismissRequest = { confirmAge = false },
+            title = { Text("Är du över 18 år?") },
+            text = { Text("Spicy-läget kan ge innehåll som bara passar vuxna. Slå bara på det om du är 18 år eller äldre.") },
+            confirmButton = {
+                GlassTextButton(onClick = { set(s.copy(grokSpicy = true)); confirmAge = false }) { Text("Jag är över 18") }
+            },
+            dismissButton = { GlassTextButton(onClick = { confirmAge = false }) { Text("Avbryt") } },
+        )
+    }
 }
 
 /** Modellfält för Grok (text, bild, video) med "Hämta mina modeller". */

@@ -151,6 +151,8 @@ class OpenAiCompatibleBackend(
     private val baseUrl: String,
     private val apiKey: String,
     private val model: String,
+    /** Extra fält på översta nivån i anropet (t.ex. Groks "guidelines"). */
+    private val extraBody: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
 ) : ChatBackend {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -172,6 +174,7 @@ class OpenAiCompatibleBackend(
                     })
                 }
             })
+            extraBody.forEach { (k, v) -> put(k, v) }
         }
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/chat/completions")
