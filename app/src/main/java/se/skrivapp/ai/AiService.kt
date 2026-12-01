@@ -7,6 +7,7 @@ import okhttp3.Request
 import se.skrivapp.data.AppSettings
 import se.skrivapp.data.Character
 import se.skrivapp.data.Chat
+import se.skrivapp.data.Likeness
 import se.skrivapp.data.MediaType
 import se.skrivapp.data.Message
 import se.skrivapp.data.Origin
@@ -90,7 +91,7 @@ class AiService(private val repo: Repository) {
         val s = settings
         if (s.chatProvider == Provider.EXHUMAN) return exHumanReply(s, chat, speaker, onDelta)
         val (system, turns) = PromptBuilder.forCharacter(
-            chat, speaker, repo.characters.value, s.userName, canSendImages = canGenerateImages(s),
+            chat, speaker, repo.characters.value, s.userName, canSendImages = chat.allowImages && canGenerateImages(s),
         )
         val result = chatBackend(s, s.chatProvider).stream(system, turns, onDelta)
         return result.copy(
@@ -121,7 +122,7 @@ class AiService(private val repo: Repository) {
         // Id per chatt och karaktär så att Ex-Humans långtidsminne inte blandar ihop chattar.
         val bot = ExHumanProfile("${chat.id}:${speaker.id}", speaker.name, description, speaker.appearance)
         val user = ExHumanProfile("${chat.id}:user", s.userName, "")
-        val reply = client.respond(bot, user, context, exHumanOptions(s))
+        val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages))
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
         val image = reply.imageBytes?.let { bytes ->
@@ -194,27 +195,89 @@ class AiService(private val repo: Repository) {
      * Skapar en bild. [identity] är en bild på en person (t.ex. karaktärens porträtt)
      * som Ex-Human använder för att få personen att känns igen.
      */
-    suspend fun generateImage(prompt: String, identity: File? = null): Generated {
+    suspend fun generateImage(prompt: String, identity: File? = null, references: List<File> = emptyList()): Generated {
         val s = settings
+        val refs = (listOfNotNull(identity) + references).filter { it.exists() }.distinct().take(4)
         if (s.imageProvider == Provider.EXHUMAN) {
             val client = exHuman(s)
             val spicy = if (s.exHumanSpicy) "spicy-läge" else ""
-            val face = identity?.takeIf { it.exists() }
+            val face = refs.firstOrNull()
             val bytes = withContext(Dispatchers.IO) { face?.readBytes() }
                 ?.let { client.generateGalleryImage(it, prompt, exHumanOptions(s)) }
                 ?: client.generateAvatar(prompt, s.exHumanSpicy)
             val file = repo.newMediaFile("jpg").apply { writeBytes(bytes) }
             val model = if (face != null) s.exHumanImageModel else "avatar"
-            return Generated(file, Origin("Ex-Human", model, listOf(spicy, if (face != null) "med porträtt" else "").filter { it.isNotBlank() }.joinToString(", ")))
+            return Generated(file, Origin("Ex-Human", model, listOf(spicy, if (face != null) "med förlaga" else "").filter { it.isNotBlank() }.joinToString(", ")))
         }
         val configured = model(s.imageProvider, s.imageModel, s.customImageModel, "bilder")
         val client = media(s, s.imageProvider, "Bilder")
+        var detail = s.imageSize
         val (bytes, model) = withModelFallback(
             s.imageProvider, ModelPicker.Kind.IMAGE, configured,
             { st, m -> if (s.imageProvider == Provider.CUSTOM) st.copy(customImageModel = m) else st.copy(imageModel = m) },
-        ) { m -> client.image(m, prompt, s.imageSize) }
+        ) { m ->
+            if (refs.isEmpty()) {
+                client.image(m, prompt, s.imageSize)
+            } else {
+                // Med förlaga via /images/edits; stöder modellen/tjänsten inte det blir det en vanlig bild.
+                try {
+                    client.imageWithReferences(m, prompt, s.imageSize, refs).also { detail = "med förlaga" }
+                } catch (e: ModelNotFoundException) {
+                    throw e
+                } catch (e: AiException) {
+                    client.image(m, prompt, s.imageSize).also { detail = "förlaga stöds inte – utan förlaga" }
+                }
+            }
+        }
         val file = repo.newMediaFile("png").apply { writeBytes(bytes) }
-        return Generated(file, Origin(providerName(s.imageProvider, s), model, s.imageSize))
+        return Generated(file, Origin(providerName(s.imageProvider, s), model, detail))
+    }
+
+    /**
+     * Gör en bildprompt redo: tar reda på vilka karaktärer som är med och lägger till hur
+     * de ser ut enligt inställningen [AppSettings.imageLikeness].
+     */
+    suspend fun prepareImage(
+        prompt: String,
+        chat: Chat?,
+        sender: Character? = null,
+        extraPeople: List<Character> = emptyList(),
+    ): PreparedImage {
+        val s = settings
+        val all = repo.characters.value
+        val candidates = (chat?.participantIds?.mapNotNull { id -> all.firstOrNull { it.id == id } } ?: all) + extraPeople
+        val people = PromptBuilder.peopleInImage(prompt, candidates, sender, extraPeople)
+        val described = PromptBuilder.withDescriptions(prompt, people)
+        return when (s.imageLikeness) {
+            Likeness.LATEST_IMAGE -> {
+                val refs = people.mapNotNull { latestImageOf(it, chat) }
+                PreparedImage(described, refs, people.map { it.id })
+            }
+            Likeness.CHAT_AI -> {
+                val rewritten = if (people.isNotEmpty() && s.chatProvider != Provider.EXHUMAN) {
+                    runCatching { describeWithChatAi(s, prompt, people, chat) }.getOrNull()
+                } else null
+                PreparedImage(rewritten ?: described, emptyList(), people.map { it.id })
+            }
+            else -> PreparedImage(described, emptyList(), people.map { it.id })
+        }
+    }
+
+    /** Senaste bilden där karaktären är med (i chatten, annars i Studio), eller porträttet. */
+    private fun latestImageOf(c: Character, chat: Chat?): File? {
+        val inChat = chat?.messages?.lastOrNull { m ->
+            m.media?.type == MediaType.IMAGE && c.id in m.media.people && File(m.media.path).exists()
+        }?.media?.path
+        val inStudio = repo.studio.value.firstOrNull { it.media.type == MediaType.IMAGE && c.id in it.media.people }
+            ?.media?.path?.takeIf { File(it).exists() }
+        return (inChat ?: inStudio ?: c.avatarPath?.takeIf { File(it).exists() })?.let { File(it) }
+    }
+
+    /** Låter chatt-AI:n skriva om bildprompten med aktuella beskrivningar av personerna. */
+    private suspend fun describeWithChatAi(s: AppSettings, prompt: String, people: List<Character>, chat: Chat?): String? {
+        val (system, turns) = PromptBuilder.forLikeness(prompt, people, chat, repo.characters.value, s.userName)
+        val text = chatBackend(s, s.chatProvider).stream(system, turns) {}.text.trim()
+        return text.takeIf { it.length > 10 }
     }
 
     /**
@@ -224,7 +287,7 @@ class AiService(private val repo: Repository) {
     suspend fun generateVideo(
         prompt: String,
         sourceImage: File? = null,
-        identity: File? = null,
+        references: List<File> = emptyList(),
         onProgress: (String) -> Unit,
     ): Generated {
         val s = settings
@@ -232,7 +295,7 @@ class AiService(private val repo: Repository) {
             val client = exHuman(s)
             val start = sourceImage?.takeIf { it.exists() } ?: run {
                 onProgress("Skapar startbild…")
-                generateImage(prompt, identity).file
+                generateImage(prompt, references = references).file
             }
             onProgress("Animerar…")
             val image = withContext(Dispatchers.IO) { start.readBytes() }
@@ -299,6 +362,9 @@ class AiService(private val repo: Repository) {
     }
 }
 
+/** En bildprompt med beskrivningar, ev. förlagor och vilka karaktärer som är med. */
+data class PreparedImage(val prompt: String, val references: List<File>, val people: List<String>)
+
 /** En genererad fil och vilken AI som skapade den. */
 data class Generated(val file: File, val origin: Origin)
 
@@ -349,7 +415,14 @@ object PromptBuilder {
                 appendLine("eller när det verkligen passar. Skriv då din vanliga replik och avsluta med en egen rad:")
                 appendLine("${ImageTag.EXAMPLE}")
                 appendLine("Beskrivningen ska vara på engelska, konkret och visuell (motiv, miljö, ljus, stil).")
-                appendLine("Är du själv med på bilden, beskriv ditt utseende. Högst en bild per replik.")
+                appendLine("Skriv namnet på varje person som är med på bilden (även ditt eget om du är med).")
+                appendLine("Högst en bild per replik.")
+                if (others.isNotEmpty()) {
+                    appendLine("Flera i chatten kan bli ombedda om en bild samtidigt:")
+                    appendLine("- Är ni på samma plats: ta med alla som är där på EN bild. Har någon annan redan skickat")
+                    appendLine("  en bild där du är med, skicka ingen egen – kommentera deras bild i stället.")
+                    appendLine("- Är ni på olika platser: skicka en bild på dig själv där du är.")
+                }
                 appendLine("Låtsas aldrig skicka en bild med bara ord – använd raden ovan.")
             }
         }
@@ -370,7 +443,7 @@ object PromptBuilder {
             .forEach { m ->
                 val name = senderName(m, all, userName)
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
-                val content = describe(m)
+                val content = describe(m, all)
                 if (content.isBlank()) return@forEach
                 when {
                     own && m.media == null -> add(Role.ASSISTANT, content)
@@ -410,7 +483,7 @@ object PromptBuilder {
         val context = chat.messages
             .filter { !it.pending && !it.error && it.sender != Sender.SYSTEM }
             .mapNotNull { m ->
-                val content = describe(m).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val content = describe(m, all).takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val own = m.sender == Sender.CHARACTER && m.characterId == speaker.id
                 when {
                     own && m.media?.type == MediaType.IMAGE -> ExHumanTurn("bot", m.text.ifBlank { "📷" }, m.media.prompt)
@@ -424,17 +497,58 @@ object PromptBuilder {
         return description to context
     }
 
+    private val SELF_WORDS = Regex("""\b(i|me|my|myself|selfie|jag|mig|min|mitt|själv)\b""", RegexOption.IGNORE_CASE)
+
     /**
-     * Lägger till utseendet för talaren och för deltagare som nämns i bildprompten,
-     * så att karaktärerna ser ut som de ska på bilderna.
+     * Vilka karaktärer som är med på bilden: de som nämns vid namn, de som valts
+     * uttryckligen, och avsändaren om bilden är på "mig"/en selfie.
      */
-    fun withAppearances(prompt: String, speaker: Character, chat: Chat?, all: List<Character>): String {
-        val people = listOf(speaker) + chat?.participantIds.orEmpty()
-            .mapNotNull { id -> all.firstOrNull { it.id == id && it.id != speaker.id } }
-        // Bara de som nämns vid namn i prompten (modellen beskriver själv sitt eget utseende).
-        val looks = people.filter { it.appearance.isNotBlank() && prompt.contains(it.name, ignoreCase = true) }
-            .joinToString("; ") { "${it.name} looks like: ${it.appearance}" }
-        return if (looks.isBlank()) prompt else "$prompt. $looks"
+    fun peopleInImage(
+        prompt: String,
+        candidates: List<Character>,
+        sender: Character?,
+        explicit: List<Character> = emptyList(),
+    ): List<Character> {
+        val named = candidates.filter { c ->
+            c.name.isNotBlank() && Regex("\\b${Regex.escape(c.name)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
+        }
+        val self = listOfNotNull(sender?.takeIf { SELF_WORDS.containsMatchIn(prompt) })
+        return (explicit + named + self).distinctBy { it.id }
+    }
+
+    /** Lägger till utseendebeskrivningar för personerna på bilden. */
+    fun withDescriptions(prompt: String, people: List<Character>): String {
+        val looks = people.mapNotNull { c ->
+            val look = c.appearance.ifBlank { c.persona.take(200) }
+            look.takeIf { it.isNotBlank() }?.let { "${c.name} looks like: $it" }
+        }
+        return if (looks.isEmpty()) prompt else "$prompt. ${looks.joinToString(". ")}"
+    }
+
+    /** Prompt till chatt-AI:n: skriv om bildprompten med aktuellt utseende för varje person. */
+    fun forLikeness(
+        prompt: String,
+        people: List<Character>,
+        chat: Chat?,
+        all: List<Character>,
+        userName: String,
+    ): Pair<String, List<Turn>> {
+        val system = buildString {
+            appendLine("You write prompts for an image generation AI that does not know the characters.")
+            appendLine("Rewrite the image prompt so that every person in it is described visually and concretely")
+            appendLine("(face, hair, body, age, clothing, accessories), consistent with their base appearance AND with")
+            appendLine("anything that has changed recently in the chat (new clothes, haircut, injuries, location, mood).")
+            appendLine("Keep the scene and intent of the original prompt. Do not use the characters' names alone –")
+            appendLine("always describe how they look. Answer in English with ONLY the finished prompt, max 120 words.")
+            appendLine()
+            appendLine("Base appearance:")
+            people.forEach { c -> appendLine("- ${c.name}: ${c.appearance.ifBlank { c.persona.take(200) }}") }
+        }
+        val transcript = chat?.messages.orEmpty()
+            .filter { !it.pending && !it.error }
+            .takeLast(25)
+            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it, all)}" }
+        return system to listOf(Turn(Role.USER, "Recent chat:\n${transcript.ifBlank { "(empty)" }}\n\nImage prompt to rewrite:\n$prompt"))
     }
 
     /** Enkel scenbeskrivning utan AI (används med Ex-Human). */
@@ -465,7 +579,7 @@ object PromptBuilder {
         val transcript = chat.messages
             .filter { !it.pending && !it.error }
             .takeLast(30)
-            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it)}" }
+            .joinToString("\n") { "${senderName(it, all, userName)}: ${describe(it, all)}" }
         return system to listOf(Turn(Role.USER, transcript.ifBlank { "(Ingen konversation ännu.)" }))
     }
 
@@ -483,10 +597,12 @@ object PromptBuilder {
         Sender.SYSTEM -> "Berättare"
     }
 
-    private fun describe(m: Message): String {
+    private fun describe(m: Message, all: List<Character> = emptyList()): String {
         val media = m.media?.let {
             val kind = if (it.type == MediaType.IMAGE) "bild" else "video"
-            "(skickade en $kind: ${it.prompt})"
+            val who = it.people.mapNotNull { id -> all.firstOrNull { c -> c.id == id }?.name }
+            val withWho = if (who.isNotEmpty()) "; med på bilden: ${who.joinToString(", ")}" else ""
+            "(skickade en $kind: ${it.prompt}$withWho)"
         }
         return listOfNotNull(m.text.takeIf { it.isNotBlank() }, media).joinToString(" ")
     }

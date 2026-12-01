@@ -122,6 +122,45 @@ class Repository(private val root: File) {
         write(studioFile, json.encodeToString(ListSerializer(StudioItem.serializer()), _studio.value))
     }
 
+    // ---------- Arkiv ----------
+
+    /** Alla genererade bilder och videor – från chattarna och Studio – nyast först. */
+    fun archive(chats: List<Chat> = _chats.value, studio: List<StudioItem> = _studio.value): List<ArchiveEntry> {
+        val fromChats = chats.flatMap { chat ->
+            chat.messages.mapNotNull { m ->
+                m.media?.let { ArchiveEntry(it, m.timestamp, chat.title.ifBlank { "Chatt" }, chat.id) }
+            }
+        }
+        val fromStudio = studio.map { ArchiveEntry(it.media, it.createdAt, "Studio", null) }
+        return (fromChats + fromStudio)
+            .distinctBy { it.media.path }
+            .sortedByDescending { it.createdAt }
+    }
+
+    /**
+     * Raderar bilder/videor överallt: filerna, i chattarna (meddelanden som bara var
+     * bilden tas bort, annars behålls texten) och i Studio.
+     */
+    fun deleteMedia(paths: Set<String>) {
+        if (paths.isEmpty()) return
+        _chats.value.filter { c -> c.messages.any { it.media?.path in paths } }.forEach { chat ->
+            updateChat(chat.id) { c ->
+                c.copy(messages = c.messages.mapNotNull { m ->
+                    when {
+                        m.media?.path !in paths -> m
+                        m.text.isBlank() -> null
+                        else -> m.copy(media = null)
+                    }
+                })
+            }
+        }
+        if (_studio.value.any { it.media.path in paths }) {
+            _studio.update { list -> list.filterNot { it.media.path in paths } }
+            saveStudio()
+        }
+        scope.launch { paths.forEach { File(it).delete() } }
+    }
+
     // ---------- Chattar ----------
 
     fun chat(id: String): Chat? = _chats.value.firstOrNull { it.id == id }

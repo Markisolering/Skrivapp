@@ -55,13 +55,78 @@ class ImageFeaturesTest {
     }
 
     @Test
-    fun appearancesAddedForNamedCharacters() {
+    fun peopleAreFoundByNameAndSelfReference() {
         val a = Character(id = "a", name = "Astrid", appearance = "silver hair, round glasses")
         val c = Character(id = "c", name = "Cecilia", appearance = "red curls")
-        val chat = Chat(participantIds = listOf("a", "c"))
-        val p = PromptBuilder.withAppearances("Cecilia on a beach", a, chat, listOf(a, c))
-        assertTrue(p.contains("Cecilia looks like: red curls"))
-        assertFalse(p.contains("silver hair"))
+        val coffee = PromptBuilder.peopleInImage("a cup of coffee on a table", listOf(a, c), sender = a)
+        assertTrue(coffee.isEmpty())
+        val selfie = PromptBuilder.peopleInImage("a selfie of me at the beach", listOf(a, c), sender = a)
+        assertEquals(listOf("a"), selfie.map { it.id })
+        val named = PromptBuilder.peopleInImage("Cecilia and Astrid on a beach", listOf(a, c), sender = null)
+        assertEquals(setOf("a", "c"), named.map { it.id }.toSet())
+        // "Astridsson" ska inte räknas som Astrid.
+        assertTrue(PromptBuilder.peopleInImage("Mr Astridsson", listOf(a), null).isEmpty())
+        val p = PromptBuilder.withDescriptions("Cecilia on a beach", listOf(c))
+        assertEquals("Cecilia on a beach. Cecilia looks like: red curls", p)
+    }
+
+    @Test
+    fun likenessPromptForChatAi() {
+        val a = Character(id = "a", name = "Astrid", appearance = "silver hair")
+        val chat = Chat(participantIds = listOf("a"), messages = listOf(
+            Message(sender = Sender.CHARACTER, characterId = "a", text = "Jag har klippt mig kort och färgat håret rött!"),
+        ))
+        val (system, turns) = PromptBuilder.forLikeness("Astrid at a party", listOf(a), chat, listOf(a), "Kalle")
+        assertTrue(system.contains("Astrid: silver hair"))
+        assertTrue(turns.single().text.contains("färgat håret rött"))
+        assertTrue(turns.single().text.contains("Astrid at a party"))
+    }
+
+    @Test
+    fun latestImageIsUsedAsReference() = runTest {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val repo = se.skrivapp.data.Repository(dir).apply { load() }
+        val a = Character(id = "a", name = "Astrid", appearance = "silver hair")
+        repo.upsertCharacter(a)
+        val old = java.io.File(dir, "old.png").apply { writeBytes(byteArrayOf(1)) }
+        val newest = java.io.File(dir, "new.png").apply { writeBytes(byteArrayOf(2)) }
+        val other = java.io.File(dir, "other.png").apply { writeBytes(byteArrayOf(3)) }
+        val chat = Chat(id = "c", participantIds = listOf("a"), messages = listOf(
+            Message(sender = Sender.USER, media = Media(MediaType.IMAGE, old.path, "x", people = listOf("a"))),
+            Message(sender = Sender.USER, media = Media(MediaType.IMAGE, newest.path, "x", people = listOf("a"))),
+            Message(sender = Sender.USER, media = Media(MediaType.IMAGE, other.path, "a cat")),
+        ))
+        repo.createChat(chat)
+        val ai = AiService(repo)
+
+        repo.saveSettings(repo.settings.value.copy(imageLikeness = se.skrivapp.data.Likeness.LATEST_IMAGE))
+        val latest = ai.prepareImage("Astrid in a garden", chat, sender = null)
+        assertEquals(listOf(newest.path), latest.references.map { it.path })
+        assertEquals(listOf("a"), latest.people)
+        assertTrue(latest.prompt.contains("silver hair"))
+
+        repo.saveSettings(repo.settings.value.copy(imageLikeness = se.skrivapp.data.Likeness.DESCRIPTION))
+        val desc = ai.prepareImage("Astrid in a garden", chat, sender = null)
+        assertTrue(desc.references.isEmpty())
+        assertEquals("Astrid in a garden. Astrid looks like: silver hair", desc.prompt)
+    }
+
+    @Test
+    fun referenceImagesAreSentToImagesEdits() = runTest {
+        val server = MockWebServer()
+        val b64 = java.util.Base64.getEncoder().encodeToString(byteArrayOf(7))
+        server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"$b64"}]}"""))
+        server.start()
+        val ref = kotlin.io.path.createTempFile(suffix = ".png").toFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val client = OpenAiMediaClient(OkHttpClient(), server.url("/v1").toString(), "key")
+        val bytes = client.imageWithReferences("gpt-image-2.5-flare", "Astrid in a garden", "1024x1024", listOf(ref))
+        assertTrue(bytes.contentEquals(byteArrayOf(7)))
+        val req = server.takeRequest()
+        assertEquals("/v1/images/edits", req.path)
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("name=\"image[]\""))
+        assertTrue(body.contains("gpt-image-2.5-flare"))
+        server.shutdown()
     }
 
     @Test

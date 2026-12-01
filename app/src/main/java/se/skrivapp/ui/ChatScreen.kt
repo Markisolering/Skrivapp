@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
@@ -90,6 +91,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     val status by vm.status.collectAsState()
     val error by vm.error.collectAsState()
     val playing by vm.playingMessageId.collectAsState()
+    val headerExpanded by vm.headerExpanded.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -105,7 +107,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
         error?.let {
             val r = snackbar.showSnackbar(it, actionLabel = if ("Inställningar" in it) "Öppna" else null)
             if (r == SnackbarResult.ActionPerformed) openSettings()
-            vm.error.value = null
+            vm.clearError()
         }
     }
 
@@ -135,6 +137,10 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
                         onClick = { vm.setAutoSpeak(!c.autoSpeak) },
                     )
                     DropdownMenuItem(
+                        text = { Text((if (c.allowImages) "✓ " else "    ") + "Karaktärerna får skicka bilder") },
+                        onClick = { vm.setAllowImages(!c.allowImages) },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Rensa konversationen", color = Glass.colors.danger) },
                         onClick = { menuOpen = false; vm.clearMessages() },
                     )
@@ -151,8 +157,12 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
                 onRound = vm::runRound,
                 onStop = vm::stop,
                 onEdit = { showParticipants = true },
+                imagesOn = c.allowImages,
+                onToggleImages = { vm.setAllowImages(!c.allowImages) },
             )
         },
+        headerExpanded = headerExpanded,
+        onToggleHeader = vm::toggleHeader,
         bottomBar = {
             InputBar(
                 participants = participants,
@@ -219,6 +229,8 @@ private fun ParticipantBar(
     onRound: () -> Unit,
     onStop: () -> Unit,
     onEdit: () -> Unit,
+    imagesOn: Boolean,
+    onToggleImages: () -> Unit,
 ) {
     val g = Glass.colors
     LazyRow(
@@ -236,6 +248,19 @@ private fun ParticipantBar(
                     Icon(Icons.Default.PlayArrow, null, tint = g.accent, modifier = Modifier.size(20.dp))
                 })
             }
+        }
+        item {
+            // Pausa/återuppta att karaktärerna skickar bilder i den här chatten.
+            GlassPill(
+                if (imagesOn) "Bilder på" else "Bilder av", selected = false, onClick = onToggleImages,
+                leading = {
+                    Icon(
+                        if (imagesOn) Icons.Default.Image else Icons.Default.HideImage,
+                        if (imagesOn) "Pausa bilder" else "Slå på bilder",
+                        tint = if (imagesOn) g.accent else g.secondaryText, modifier = Modifier.size(20.dp),
+                    )
+                },
+            )
         }
         items(participants, key = { it.id }) { p ->
             val active = p.id in activeIds

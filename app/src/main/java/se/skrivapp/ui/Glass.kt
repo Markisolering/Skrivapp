@@ -1,6 +1,7 @@
 package se.skrivapp.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,6 +35,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
@@ -164,6 +167,9 @@ fun GlassScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     /** Extra innehåll under rubriken, inne i den frostade raden. */
     headerExtra: (@Composable () -> Unit)? = null,
+    /** Om [headerExtra] visas. Med [onToggleHeader] kan den fällas ihop genom att trycka på rubriken. */
+    headerExpanded: Boolean = true,
+    onToggleHeader: (() -> Unit)? = null,
     bottomBar: (@Composable () -> Unit)? = null,
     floating: (@Composable BoxScope.() -> Unit)? = null,
     snackbar: SnackbarHostState? = null,
@@ -191,7 +197,8 @@ fun GlassScaffold(
                     .onSizeChanged { topH = it.height }
                     .hazeOrFill(haze, g)
             ) {
-                Column(Modifier.statusBarsPadding().padding(bottom = if (headerExtra != null) 8.dp else 0.dp)) {
+                val showExtra = headerExtra != null && headerExpanded
+                Column(Modifier.statusBarsPadding().animateContentSize().padding(bottom = if (showExtra) 8.dp else 0.dp)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -205,19 +212,38 @@ fun GlassScaffold(
                     } else {
                         Spacer(Modifier.width(8.dp))
                     }
-                    Column(Modifier.weight(1f)) {
+                    val toggle = if (headerExtra != null) onToggleHeader else null
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(GlassShapeSmall)
+                            .then(if (toggle != null) Modifier.clickable(onClick = toggle) else Modifier)
+                            .padding(vertical = 2.dp, horizontal = 4.dp),
+                    ) {
                         Text(
                             title,
                             style = if (onBack == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
                             color = g.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        if (subtitle != null) {
-                            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = g.accent, maxLines = 1)
+                        if (subtitle != null || toggle != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    subtitle.orEmpty(), style = MaterialTheme.typography.labelMedium, color = g.accent,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (toggle != null) {
+                                    Icon(
+                                        if (headerExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        if (headerExpanded) "Fäll ihop" else "Fäll ut",
+                                        tint = g.accent, modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
                 }
-                headerExtra?.invoke()
+                if (showExtra) headerExtra?.invoke()
                 }
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(g.hairline))
             }
