@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,9 +17,29 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+
+      # Byggnumret (GITHUB_RUN_NUMBER) blir appens versionCode.
       - name: Testa och bygg
-        run: ./gradlew testDebugUnitTest assembleDebug
+        run: ./gradlew testReleaseUnitTest assembleRelease
+
+      - name: Byt namn på APK
+        run: cp app/build/outputs/apk/release/app-release.apk Skrivapp.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: Skrivapp-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Skrivapp.apk
+
+      # Endast på huvudgrenen (efter att en PR slagits ihop): publicera en release
+      # som appens uppdateringsknapp hämtar.
+      - name: Publicera release
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -1 --pretty=%B > notes.txt
+          gh release create "build-${GITHUB_RUN_NUMBER}" Skrivapp.apk \
+            --title "Skrivapp 0.1.${GITHUB_RUN_NUMBER}" \
+            --notes-file notes.txt \
+            --target "${GITHUB_SHA}" \
+            --latest

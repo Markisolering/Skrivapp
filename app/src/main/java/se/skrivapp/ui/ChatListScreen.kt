@@ -17,6 +17,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +50,8 @@ import se.skrivapp.data.Chat
 import se.skrivapp.data.Character
 import se.skrivapp.data.Sender
 
+private var autoChecked = false
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatListScreen(
@@ -52,7 +59,18 @@ fun ChatListScreen(
     openCharacters: () -> Unit,
     openSettings: () -> Unit,
 ) {
-    val repo = app().repo
+    val application = app()
+    val repo = application.repo
+    val updater = application.updater
+    val update by updater.available.collectAsState()
+    var showUpdate by remember { mutableStateOf(false) }
+    // Sök tyst efter ny version en gång per appstart.
+    LaunchedEffect(Unit) {
+        if (updater.hasToken && !autoChecked) {
+            autoChecked = true
+            runCatching { updater.check() }
+        }
+    }
     val chats by repo.chats.collectAsState()
     val characters by repo.characters.collectAsState()
     var showNew by remember { mutableStateOf(false) }
@@ -63,6 +81,11 @@ fun ChatListScreen(
             TopAppBar(
                 title = { Text("Skrivapp") },
                 actions = {
+                    IconButton(onClick = { showUpdate = true }) {
+                        BadgedBox(badge = { if (update != null) Badge() }) {
+                            Icon(Icons.Default.SystemUpdate, "Uppdatera appen")
+                        }
+                    }
                     IconButton(onClick = openCharacters) { Icon(Icons.Default.Groups, "Karaktärer") }
                     IconButton(onClick = openSettings) { Icon(Icons.Default.Settings, "Inställningar") }
                 },
@@ -76,8 +99,22 @@ fun ChatListScreen(
             )
         },
     ) { padding ->
+      Column(Modifier.fillMaxSize().padding(padding)) {
+        update?.let { u ->
+            Card(
+                onClick = { showUpdate = true },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.SystemUpdate, null)
+                    Text("Ny version finns: ${u.versionName}", Modifier.weight(1f).padding(start = 12.dp))
+                    Text("Uppdatera", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
         if (chats.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
                     "Inga chattar ännu.\n\nSkapa eller redigera karaktärer med gruppikonen uppe till höger, " +
                         "lägg in dina API-nycklar under Inställningar och starta sedan en ny chatt.",
@@ -86,7 +123,7 @@ fun ChatListScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -102,6 +139,11 @@ fun ChatListScreen(
                 }
             }
         }
+      }
+    }
+
+    if (showUpdate) {
+        UpdateDialog(onDismiss = { showUpdate = false }, openSettings = { showUpdate = false; openSettings() })
     }
 
     if (showNew) {

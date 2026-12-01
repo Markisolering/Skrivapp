@@ -50,6 +50,7 @@ import se.skrivapp.data.TtsProvider
 fun SettingsScreen(back: () -> Unit) {
     val repo = app().repo
     var s by remember { mutableStateOf(repo.settings.value) }
+    var showUpdate by remember { mutableStateOf(false) }
     val save = { repo.saveSettings(s); back() }
 
     Scaffold(
@@ -113,11 +114,24 @@ fun SettingsScreen(back: () -> Unit) {
                 Field("Standardröst (voice-id)", s.defaultVoice) { s = s.copy(defaultVoice = it) }
             }
 
+            Section("Uppdateringar")
+            Help(
+                "Appen hämtar nya versioner från GitHub-repot ${se.skrivapp.BuildConfig.UPDATE_REPO}. Eftersom repot är privat " +
+                    "behövs en token: github.com → Settings → Developer settings → Fine-grained tokens, välj bara det repot " +
+                    "och ge behörigheten Contents: Read-only."
+            )
+            SecretField("GitHub-token", s.githubToken) { s = s.copy(githubToken = it) }
+            TextButton(onClick = { repo.saveSettings(s); showUpdate = true }) {
+                Text("Sök efter uppdatering (installerad: ${se.skrivapp.BuildConfig.VERSION_NAME})")
+            }
+
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Help("Nycklarna sparas bara lokalt i appen på din telefon och skickas endast till respektive leverantör.")
             TextButton(onClick = save, modifier = Modifier.fillMaxWidth()) { Text("Spara") }
         }
     }
+
+    if (showUpdate) UpdateDialog(onDismiss = { showUpdate = false }, openSettings = { showUpdate = false })
 }
 
 @Composable
