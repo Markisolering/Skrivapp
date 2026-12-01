@@ -71,6 +71,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -104,6 +105,7 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var showParticipants by remember { mutableStateOf(false) }
     var showScene by remember { mutableStateOf(false) }
+    var showSystemPrompt by remember { mutableStateOf(false) }
     var mediaDialog by remember { mutableStateOf<MediaType?>(null) }
     var imageToShow by remember { mutableStateOf<String?>(null) }
     var videoToShow by remember { mutableStateOf<String?>(null) }
@@ -146,6 +148,10 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
                 GlassMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text("Deltagare…") }, onClick = { menuOpen = false; showParticipants = true })
                     DropdownMenuItem(text = { Text("Namn och scen…") }, onClick = { menuOpen = false; showScene = true })
+                    DropdownMenuItem(
+                        text = { Text("Systemprompt…" + if (c.systemPrompt.isNotBlank()) "  ✓" else "") },
+                        onClick = { menuOpen = false; showSystemPrompt = true },
+                    )
                     DropdownMenuItem(
                         text = { Text((if (c.autoReply) "✓ " else "    ") + "Svara automatiskt") },
                         onClick = { vm.setAutoReply(!c.autoReply) },
@@ -214,6 +220,11 @@ fun ChatScreen(chatId: String, back: () -> Unit, openSettings: () -> Unit) {
     }
     if (showScene) {
         SceneDialog(c, onDismiss = { showScene = false }) { t, s -> vm.setScene(t, s); showScene = false }
+    }
+    if (showSystemPrompt) {
+        SystemPromptDialog(c.systemPrompt, onDismiss = { showSystemPrompt = false }) {
+            vm.setSystemPrompt(it); showSystemPrompt = false
+        }
     }
     mediaDialog?.let { type ->
         MediaPromptDialog(type, participants, onDismiss = { mediaDialog = null }) { prompt, sender ->
@@ -380,12 +391,78 @@ private fun MessageList(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Ett meddelande: repliker i pratbubblor och handlingar (*…*) som kursiva berättarrader
+ * mellan bubblorna. "Säger → gör → säger" blir alltså två bubblor med händelsen emellan.
+ */
 @Composable
 private fun MessageBubble(
     message: Message,
     character: Character?,
     isPlaying: Boolean,
+    onLongPress: () -> Unit,
+    onSpeak: () -> Unit,
+    onImage: (String) -> Unit,
+    onVideo: (String) -> Unit,
+) {
+    val mine = message.sender == Sender.USER
+    val segments = Narration.split(message.text, actor = if (mine) null else character?.name)
+    val lastSpeech = segments.indexOfLast { !it.action }
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        var first = true
+        segments.forEachIndexed { i, seg ->
+            if (seg.action) {
+                NarrationLine(seg.text, mine, onLongPress)
+            } else {
+                SpeechBubble(
+                    message, character, isPlaying, header = first, text = seg.text,
+                    media = message.media.takeIf { i == lastSpeech },
+                    onLongPress = onLongPress, onSpeak = onSpeak, onImage = onImage, onVideo = onVideo,
+                )
+                first = false
+            }
+        }
+        // Inga repliker (bara bild, bara handling eller svar som håller på att skrivas): en egen bubbla.
+        if (lastSpeech < 0 && (message.media != null || message.pending || segments.isEmpty())) {
+            SpeechBubble(
+                message, character, isPlaying, header = first, text = null, media = message.media,
+                onLongPress = onLongPress, onSpeak = onSpeak, onImage = onImage, onVideo = onVideo,
+            )
+        }
+    }
+}
+
+/** Händelse/handling mellan bubblorna, t.ex. "Astrid rättar till glasögonen". */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NarrationLine(text: String, mine: Boolean, onLongPress: () -> Unit) {
+    val g = Glass.colors
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontStyle = FontStyle.Italic,
+        color = g.secondaryText,
+        textAlign = if (mine) TextAlign.End else TextAlign.Start,
+        modifier = Modifier
+            .widthIn(max = 320.dp)
+            .padding(start = if (mine) 40.dp else 44.dp, end = if (mine) 8.dp else 16.dp, top = 2.dp, bottom = 2.dp)
+            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpeechBubble(
+    message: Message,
+    character: Character?,
+    isPlaying: Boolean,
+    header: Boolean,
+    text: String?,
+    media: se.skrivapp.data.Media?,
     onLongPress: () -> Unit,
     onSpeak: () -> Unit,
     onImage: (String) -> Unit,
@@ -405,7 +482,8 @@ private fun MessageBubble(
         verticalAlignment = Alignment.Bottom,
     ) {
         if (!mine) {
-            Avatar(character, 32.dp, Modifier.padding(end = 8.dp))
+            // Avatar vid första bubblan; följande bubblor linjeras under den.
+            if (header) Avatar(character, 32.dp, Modifier.padding(end = 8.dp)) else Spacer(Modifier.width(40.dp))
         }
         val bubble = when {
             message.error -> Modifier.clip(shape).background(g.danger.copy(alpha = 0.18f))
@@ -422,7 +500,7 @@ private fun MessageBubble(
                 .combinedClickable(onClick = {}, onLongClick = onLongPress)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            if (!mine) {
+            if (!mine && header) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(character?.name ?: "Okänd", color = nameColor, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f, fill = false))
@@ -441,18 +519,18 @@ private fun MessageBubble(
                     }
                 }
             }
-            message.media?.let { media ->
+            media?.let { m ->
                 Box(
                     Modifier
                         .padding(vertical = 6.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
-                        .clickable { if (media.type == MediaType.IMAGE) onImage(media.path) else onVideo(media.path) },
+                        .clickable { if (m.type == MediaType.IMAGE) onImage(m.path) else onVideo(m.path) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (media.type == MediaType.IMAGE) {
+                    if (m.type == MediaType.IMAGE) {
                         AsyncImage(
-                            model = File(media.path), contentDescription = media.prompt,
+                            model = File(m.path), contentDescription = m.prompt,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                         )
@@ -469,15 +547,14 @@ private fun MessageBubble(
                         }
                     }
                 }
-                if (media.prompt.isNotBlank()) {
-                    Text(media.prompt, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+                if (m.prompt.isNotBlank()) {
+                    Text(m.prompt, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
                         color = textColor.copy(alpha = 0.7f), maxLines = 3)
                 }
             }
-            if (message.text.isNotBlank()) {
-                Text(formatActions(message.text, textColor), style = MaterialTheme.typography.bodyLarge, color = textColor)
-            } else if (message.pending) {
-                TypingDots()
+            when {
+                text != null -> Text(text, style = MaterialTheme.typography.bodyLarge, color = textColor)
+                message.pending && media == null -> TypingDots()
             }
         }
     }
@@ -490,18 +567,6 @@ private fun TypingDots() {
         Spacer(Modifier.width(8.dp))
         Text("skriver…", style = MaterialTheme.typography.bodySmall, color = Glass.colors.secondaryText)
     }
-}
-
-/** Visar *handlingar* i kursiv stil. */
-private fun formatActions(text: String, base: Color): AnnotatedString = buildAnnotatedString {
-    val regex = Regex("\\*([^*]+)\\*")
-    var last = 0
-    regex.findAll(text).forEach { m ->
-        append(text.substring(last, m.range.first))
-        withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = base.copy(alpha = 0.65f))) { append(m.groupValues[1]) }
-        last = m.range.last + 1
-    }
-    append(text.substring(last))
 }
 
 @Composable
@@ -629,6 +694,31 @@ private fun MediaPromptDialog(
             }
         },
         confirmButton = { GlassTextButton(onClick = { onGenerate(prompt, sender) }) { Text("Generera") } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
+    )
+}
+
+@Composable
+private fun SystemPromptDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Chattens systemprompt") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Instruktioner som alla karaktärer i den här chatten följer, utöver den gemensamma " +
+                        "systemprompten i Inställningar.",
+                    style = MaterialTheme.typography.bodySmall, color = Glass.colors.secondaryText,
+                )
+                GlassTextField(
+                    value = text, onValueChange = { text = it },
+                    placeholder = "T.ex. \"Det här är ett skräckäventyr. Var mörka och spända.\"",
+                    singleLine = false, minLines = 4, maxLines = 12,
+                )
+            }
+        },
+        confirmButton = { GlassTextButton(onClick = { onSave(text.trim()) }) { Text("Spara") } },
         dismissButton = { GlassTextButton(onClick = onDismiss) { Text("Avbryt") } },
     )
 }

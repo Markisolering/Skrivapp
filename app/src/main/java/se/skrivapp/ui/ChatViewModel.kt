@@ -112,6 +112,8 @@ class ChatViewModel(private val app: SkrivApp, private val chatId: String) : Vie
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.settings.value.chatHeaderExpanded)
 
     fun toggleHeader() = repo.saveSettings(repo.settings.value.let { it.copy(chatHeaderExpanded = !it.chatHeaderExpanded) })
+    fun setSystemPrompt(text: String) = repo.updateChat(chatId) { it.copy(systemPrompt = text) }
+
     fun setScene(title: String, scenario: String) =
         repo.updateChat(chatId) { it.copy(title = title, scenario = scenario) }
 

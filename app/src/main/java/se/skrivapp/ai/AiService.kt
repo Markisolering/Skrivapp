@@ -2,6 +2,7 @@ package se.skrivapp.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import se.skrivapp.data.AppSettings
@@ -78,6 +79,9 @@ class AiService(private val repo: Repository) {
     // ------------------------------------------------------------------ text
 
     /** Textmodell i "vanligt" format (system + turer). Ex-Human hanteras separat. */
+    /** Sätts om Grok avvisar fältet guidelines – då skickas det inte igen. */
+    @Volatile private var grokGuidelinesUnsupported = false
+
     private fun chatBackend(s: AppSettings, provider: String): ChatBackend = when (provider) {
         Provider.OPENAI -> {
             require(s.openAiApiKey.isNotBlank() || !s.openAiBaseUrl.contains("api.openai.com"),
@@ -91,7 +95,7 @@ class AiService(private val repo: Repository) {
         }
         Provider.GROK -> {
             require(s.grokApiKey.isNotBlank(), "Ange din Grok-nyckel (xAI) under Inställningar → Grok.")
-            OpenAiCompatibleBackend(http, s.grokBaseUrl, s.grokApiKey, s.grokChatModel)
+            OpenAiCompatibleBackend(http, s.grokBaseUrl, s.grokApiKey, s.grokChatModel, grokGuidelines(s))
         }
         else -> {
             require(s.anthropicApiKey.isNotBlank(), "Ange din Anthropic-nyckel under Inställningar → Anthropic.")
@@ -108,24 +112,44 @@ class AiService(private val repo: Repository) {
         val (system, turns) = PromptBuilder.forCharacter(
             chat, speaker, repo.characters.value, s.userName,
             userGender = s.userGender,
+            instructions = PromptBuilder.instructions(s.systemPrompt, chat.systemPrompt),
             canSendImages = chat.allowImages && canGenerateImages(s),
             interaction = s.characterInteraction,
         )
-        val result = try {
-            chatBackend(s, provider).stream(system, turns, onDelta)
+        var note = ""
+        suspend fun attempt(st: AppSettings): ChatResult = try {
+            chatBackend(st, provider).stream(system, turns, onDelta)
         } catch (e: ModelNotFoundException) {
             // Grok byter modellnamn ofta: välj en tillgänglig chattmodell, spara den och försök igen.
             if (provider != Provider.GROK) throw e
-            val replacement = ModelPicker.pick(ModelPicker.Kind.CHAT, availableModels(Provider.GROK, s), exclude = e.model)
+            val replacement = ModelPicker.pick(ModelPicker.Kind.CHAT, availableModels(Provider.GROK, st), exclude = e.model)
                 ?: throw AiException("${e.message} Välj en annan modell under Inställningar → Grok.")
             repo.saveSettings(settings.copy(grokChatModel = replacement))
             chatBackend(settings, provider).stream(system, turns, onDelta)
         }
+        val result = try {
+            attempt(s)
+        } catch (e: AiException) {
+            if (e is ModelNotFoundException || provider != Provider.GROK || s.grokSpicy || grokGuidelinesUnsupported ||
+                e.message?.contains("guideline", ignoreCase = true) != true
+            ) throw e
+            // Groks chat completions tog inte emot guidelines – försök igen utan (och skicka det inte fler gånger).
+            grokGuidelinesUnsupported = true
+            note = "innehållsbegränsning stöds inte"
+            attempt(settings)
+        }
         return result.copy(
             text = PromptBuilder.cleanReply(result.text, speaker.name),
-            origin = Origin(providerName(provider, s), result.model ?: configuredChatModel(s, provider)),
+            origin = Origin(providerName(provider, s), result.model ?: configuredChatModel(s, provider), note),
         )
     }
+
+    /**
+     * xAI:s "guidelines" (Custom Moderation Controls) kan bara göra Grok striktare.
+     * Spicy av → be Grok avböja sexuellt innehåll; spicy på → skicka ingen begränsning.
+     */
+    private fun grokGuidelines(s: AppSettings): Map<String, kotlinx.serialization.json.JsonElement> =
+        if (s.grokSpicy || grokGuidelinesUnsupported) emptyMap() else mapOf("guidelines" to GROK_NSFW_DECLINE)
 
     private fun grok(s: AppSettings): GrokClient {
         require(s.grokApiKey.isNotBlank(), "Ange din Grok-nyckel (xAI) under Inställningar → Grok.")
@@ -137,7 +161,12 @@ class AiService(private val repo: Repository) {
         return ExHumanClient(http, s.exHumanBaseUrl, s.exHumanApiKey)
     }
 
-    private fun exHumanOptions(s: AppSettings, imagesInChat: Boolean = s.exHumanImages) = ExHumanOptions(
+    private fun exHumanOptions(
+        s: AppSettings,
+        imagesInChat: Boolean = s.exHumanImages,
+        chat: Chat? = null,
+    ) = ExHumanOptions(
+        tasks = ExHumanClient.toTasks(PromptBuilder.instructions(s.systemPrompt, chat?.systemPrompt.orEmpty())),
         nsfw = s.exHumanSpicy,
         chatModel = s.exHumanChatModel,
         imageModel = s.exHumanImageModel,
@@ -157,7 +186,7 @@ class AiService(private val repo: Repository) {
             pronoun = Gender.exHumanPronoun(speaker.gender),
         )
         val user = ExHumanProfile("${chat.id}:user", s.userName, "", pronoun = Gender.exHumanPronoun(s.userGender))
-        val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages))
+        val reply = client.respond(bot, user, context, exHumanOptions(s, imagesInChat = s.exHumanImages && chat.allowImages, chat = chat))
         val text = PromptBuilder.cleanReply(reply.text, speaker.name)
         onDelta(text)
         val image = reply.imageBytes?.let { bytes ->
@@ -449,6 +478,13 @@ class AiService(private val repo: Repository) {
 /** En bildprompt med beskrivningar, ev. förlagor och vilka karaktärer som är med. */
 data class PreparedImage(val prompt: String, val references: List<File>, val people: List<String>)
 
+/** Grok-policy: avböj sexuellt innehåll (type/category/behavior enligt xAI:s dokumentation). */
+val GROK_NSFW_DECLINE = kotlinx.serialization.json.buildJsonArray {
+    add(kotlinx.serialization.json.buildJsonObject {
+        put("type", "policy"); put("category", "nsfw"); put("behavior", "decline")
+    })
+}
+
 /** En genererad fil och vilken AI som skapade den. */
 data class Generated(val file: File, val origin: Origin)
 
@@ -465,6 +501,8 @@ object PromptBuilder {
         canSendImages: Boolean = false,
         interaction: String = Interaction.REACT,
         userGender: String = Gender.UNSPECIFIED,
+        /** Systemprompter (gemensam + chattens) som alltid ska följas. */
+        instructions: List<String> = emptyList(),
     ): Pair<String, List<Turn>> {
         val others = chat.participantIds.filter { it != speaker.id }
             .mapNotNull { id -> all.firstOrNull { it.id == id } }
@@ -522,6 +560,11 @@ object PromptBuilder {
                     appendLine("- Är ni på olika platser: skicka en bild på dig själv där du är.")
                 }
                 appendLine("Låtsas aldrig skicka en bild med bara ord – använd raden ovan.")
+            }
+            if (instructions.isNotEmpty()) {
+                appendLine()
+                appendLine("## Instruktioner från $userName (följ alltid dessa)")
+                instructions.forEach { appendLine(it.trim()) }
             }
         }
 
@@ -731,6 +774,10 @@ object PromptBuilder {
         val sv = Gender.swedish(g)
         return if (sv.isBlank()) "" else "$leading$sv$trailing"
     }
+
+    /** Systemprompterna som ska gälla: den gemensamma och chattens, tomma utelämnas. */
+    fun instructions(global: String, chat: String): List<String> =
+        listOf(global, chat).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Tar bort ett eventuellt "Namn:" som modellen ibland skriver först. */
     fun cleanReply(text: String, name: String): String {
