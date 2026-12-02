@@ -55,6 +55,7 @@ data class Origin(
 }
 
 /** En bild/video i arkivet och var den finns. */
+@Serializable
 data class ArchiveEntry(
     val media: Media,
     val createdAt: Long,

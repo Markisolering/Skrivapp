@@ -62,6 +62,7 @@ fun ArchiveScreen(back: () -> Unit, openChat: (String) -> Unit) {
     val repo = app().repo
     val chats by repo.chats.collectAsState()
     val studioItems by repo.studio.collectAsState()
+    val kept by repo.kept.collectAsState()
     val characters by repo.characters.collectAsState()
     val g = Glass.colors
     val snackbar = remember { SnackbarHostState() }
@@ -71,7 +72,9 @@ fun ArchiveScreen(back: () -> Unit, openChat: (String) -> Unit) {
     var show by remember { mutableStateOf<ArchiveEntry?>(null) }
     var confirm by remember { mutableStateOf<Set<String>?>(null) }
 
-    val all = remember(chats, studioItems) { repo.archive(chats, studioItems).filter { File(it.media.path).exists() } }
+    val all = remember(chats, studioItems, kept) {
+        repo.archive(chats, studioItems, kept).filter { File(it.media.path).exists() }
+    }
     val entries = when (filter) {
         MediaType.IMAGE.name -> all.filter { it.media.type == MediaType.IMAGE }
         MediaType.VIDEO.name -> all.filter { it.media.type == MediaType.VIDEO }
