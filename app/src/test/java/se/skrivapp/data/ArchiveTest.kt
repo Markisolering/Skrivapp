@@ -40,4 +40,38 @@ class ArchiveTest {
         assertTrue(repo.studio.value.isEmpty())
         assertEquals(listOf(keep.path), repo.archive().map { it.media.path })
     }
+
+    @Test
+    fun deletingChatKeepsImagesInArchive() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val repo = Repository(dir).apply { load() }
+        val img = File(dir, "img.png").apply { writeBytes(byteArrayOf(1)) }
+        val audio = File(dir, "tal.mp3").apply { writeBytes(byteArrayOf(2)) }
+        repo.createChat(Chat(id = "c1", title = "Fika", messages = listOf(
+            Message(sender = Sender.CHARACTER, text = "Titta!", media = Media(MediaType.IMAGE, img.path, "p"), audioPath = audio.path),
+        )))
+
+        repo.deleteChat("c1")
+        assertNull(repo.chat("c1"))
+        val entry = repo.archive().single()
+        assertEquals(img.path, entry.media.path)
+        assertEquals("Från borttagen chatt: Fika", entry.source)
+        assertNull(entry.chatId)
+
+        // Vänta tills allt skrivits till disk, och kontrollera att det finns kvar efter omstart.
+        val deadline = System.currentTimeMillis() + 5_000
+        while ((audio.exists() || !File(dir, "archive.json").exists() || File(dir, "chats/c1.json").exists()) &&
+            System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue(img.exists())
+        assertFalse(audio.exists())
+        val reloaded = Repository(dir).apply { load() }
+        assertEquals(listOf(img.path), reloaded.archive().map { it.media.path })
+
+        // Radera i arkivet → borta på riktigt.
+        reloaded.deleteMedia(setOf(img.path))
+        assertTrue(reloaded.archive().isEmpty())
+        val end = System.currentTimeMillis() + 5_000
+        while (img.exists() && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertFalse(img.exists())
+    }
 }

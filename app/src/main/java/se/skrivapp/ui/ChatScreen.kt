@@ -519,7 +519,25 @@ private fun SpeechBubble(
                     }
                 }
             }
-            media?.let { m ->
+            media?.takeIf { it.pending }?.let { m ->
+                // Bilden/videon byggs i bakgrunden – visas här när den är klar.
+                Row(
+                    Modifier
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(textColor.copy(alpha = 0.08f))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = textColor.copy(alpha = 0.7f))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (m.type == MediaType.IMAGE) "Skapar bild…" else "Skapar video…",
+                        style = MaterialTheme.typography.bodyMedium, color = textColor.copy(alpha = 0.8f),
+                    )
+                }
+            }
+            media?.takeIf { !it.pending }?.let { m ->
                 Box(
                     Modifier
                         .padding(vertical = 6.dp)

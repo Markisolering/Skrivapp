@@ -129,7 +129,12 @@ fun ChatListScreen(
         GlassAlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text("Radera chatt?") },
-            text = { Text("\"${chat.title}\" och alla dess bilder, videor och ljud raderas.") },
+            text = {
+                Text(
+                    "\"${chat.title}\" raderas. Bilder och videor från chatten finns kvar i Arkivet, " +
+                        "där du kan radera dem separat.",
+                )
+            },
             confirmButton = {
                 GlassTextButton(onClick = { repo.deleteChat(chat.id); toDelete = null }) {
                     Text("Radera", color = g.danger)

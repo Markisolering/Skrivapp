@@ -38,6 +38,11 @@ class Repository(private val root: File) {
     val chats: StateFlow<List<Chat>> = _chats
 
     private val studioFile get() = File(root, "studio.json")
+    private val keptFile get() = File(root, "archive.json")
+
+    /** Bilder/videor som finns kvar i arkivet efter att deras chatt raderats. */
+    private val _kept = MutableStateFlow<List<ArchiveEntry>>(emptyList())
+    val kept: StateFlow<List<ArchiveEntry>> = _kept
     private val _studio = MutableStateFlow<List<StudioItem>>(emptyList())
     val studio: StateFlow<List<StudioItem>> = _studio
 
@@ -58,6 +63,10 @@ class Repository(private val root: File) {
         }.getOrNull()
         _characters.value = chars ?: defaultCharacters().also { saveCharacters(it) }
 
+        _kept.value = runCatching {
+            json.decodeFromString(ListSerializer(ArchiveEntry.serializer()), keptFile.readText())
+        }.getOrDefault(emptyList())
+
         _studio.value = runCatching {
             json.decodeFromString(ListSerializer(StudioItem.serializer()), studioFile.readText())
         }.getOrDefault(emptyList())
@@ -67,7 +76,16 @@ class Repository(private val root: File) {
                 runCatching { json.decodeFromString(Chat.serializer(), f.readText()) }.getOrNull()
             }
             // Meddelanden som höll på att skrivas när appen stängdes.
-            .map { c -> c.copy(messages = c.messages.map { m -> if (m.pending) m.copy(pending = false) else m }) }
+            .map { c ->
+                c.copy(messages = c.messages.mapNotNull { m ->
+                    var x = if (m.pending) m.copy(pending = false) else m
+                    // Bild/video som inte hann bli klar innan appen stängdes.
+                    if (x.media?.pending == true) {
+                        x = x.copy(media = null, text = listOf(x.text, "(Bilden hann inte bli klar.)").filter { it.isNotBlank() }.joinToString("\n\n"))
+                    }
+                    x
+                })
+            }
             .sortedByDescending { it.updatedAt }
     }
 
@@ -125,14 +143,18 @@ class Repository(private val root: File) {
     // ---------- Arkiv ----------
 
     /** Alla genererade bilder och videor – från chattarna och Studio – nyast först. */
-    fun archive(chats: List<Chat> = _chats.value, studio: List<StudioItem> = _studio.value): List<ArchiveEntry> {
+    fun archive(
+        chats: List<Chat> = _chats.value,
+        studio: List<StudioItem> = _studio.value,
+        kept: List<ArchiveEntry> = _kept.value,
+    ): List<ArchiveEntry> {
         val fromChats = chats.flatMap { chat ->
             chat.messages.mapNotNull { m ->
-                m.media?.let { ArchiveEntry(it, m.timestamp, chat.title.ifBlank { "Chatt" }, chat.id) }
+                m.media?.takeIf { !it.pending }?.let { ArchiveEntry(it, m.timestamp, chat.title.ifBlank { "Chatt" }, chat.id) }
             }
         }
         val fromStudio = studio.map { ArchiveEntry(it.media, it.createdAt, "Studio", null) }
-        return (fromChats + fromStudio)
+        return (fromChats + fromStudio + kept)
             .distinctBy { it.media.path }
             .sortedByDescending { it.createdAt }
     }
@@ -157,6 +179,10 @@ class Repository(private val root: File) {
         if (_studio.value.any { it.media.path in paths }) {
             _studio.update { list -> list.filterNot { it.media.path in paths } }
             saveStudio()
+        }
+        if (_kept.value.any { it.media.path in paths }) {
+            _kept.update { list -> list.filterNot { it.media.path in paths } }
+            saveKept()
         }
         scope.launch { paths.forEach { File(it).delete() } }
     }
@@ -186,19 +212,39 @@ class Repository(private val root: File) {
         _chats.update { list -> list.sortedByDescending { it.updatedAt } }
     }
 
+    /**
+     * Raderar en chatt. Bilder och videor raderas inte – de flyttas till arkivet
+     * (märkta med chattens namn). Bara uppläsningsljudet tas bort.
+     */
     fun deleteChat(id: String) {
         val chat = chat(id)
+        if (chat != null) {
+            val title = chat.title.ifBlank { "Chatt" }
+            val keep = chat.messages.mapNotNull { m ->
+                m.media?.takeIf { !it.pending }?.let { ArchiveEntry(it, m.timestamp, "Från borttagen chatt: $title", null) }
+            }
+            if (keep.isNotEmpty()) {
+                _kept.update { list -> (list + keep).distinctBy { it.media.path } }
+                saveKept()
+            }
+        }
         _chats.update { list -> list.filterNot { it.id == id } }
         scope.launch {
             writeLock.withLock {
                 File(chatsDir, "$id.json").delete()
-                // Radera mediefiler som hörde till chatten.
-                chat?.messages?.forEach { m ->
-                    m.media?.path?.let { File(it).delete() }
-                    m.audioPath?.let { File(it).delete() }
-                }
+                chat?.messages?.forEach { m -> m.audioPath?.let { File(it).delete() } }
             }
         }
+    }
+
+    /** Lägger en bild/video direkt i arkivet (t.ex. om chatten raderades medan den skapades). */
+    fun keepInArchive(entry: ArchiveEntry) {
+        _kept.update { list -> (list + entry).distinctBy { it.media.path } }
+        saveKept()
+    }
+
+    private fun saveKept() {
+        write(keptFile, json.encodeToString(ListSerializer(ArchiveEntry.serializer()), _kept.value))
     }
 
     private fun saveChat(chat: Chat) {
