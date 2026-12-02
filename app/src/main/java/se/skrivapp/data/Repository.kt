@@ -76,7 +76,16 @@ class Repository(private val root: File) {
                 runCatching { json.decodeFromString(Chat.serializer(), f.readText()) }.getOrNull()
             }
             // Meddelanden som höll på att skrivas när appen stängdes.
-            .map { c -> c.copy(messages = c.messages.map { m -> if (m.pending) m.copy(pending = false) else m }) }
+            .map { c ->
+                c.copy(messages = c.messages.mapNotNull { m ->
+                    var x = if (m.pending) m.copy(pending = false) else m
+                    // Bild/video som inte hann bli klar innan appen stängdes.
+                    if (x.media?.pending == true) {
+                        x = x.copy(media = null, text = listOf(x.text, "(Bilden hann inte bli klar.)").filter { it.isNotBlank() }.joinToString("\n\n"))
+                    }
+                    x
+                })
+            }
             .sortedByDescending { it.updatedAt }
     }
 
@@ -141,7 +150,7 @@ class Repository(private val root: File) {
     ): List<ArchiveEntry> {
         val fromChats = chats.flatMap { chat ->
             chat.messages.mapNotNull { m ->
-                m.media?.let { ArchiveEntry(it, m.timestamp, chat.title.ifBlank { "Chatt" }, chat.id) }
+                m.media?.takeIf { !it.pending }?.let { ArchiveEntry(it, m.timestamp, chat.title.ifBlank { "Chatt" }, chat.id) }
             }
         }
         val fromStudio = studio.map { ArchiveEntry(it.media, it.createdAt, "Studio", null) }
@@ -212,7 +221,7 @@ class Repository(private val root: File) {
         if (chat != null) {
             val title = chat.title.ifBlank { "Chatt" }
             val keep = chat.messages.mapNotNull { m ->
-                m.media?.let { ArchiveEntry(it, m.timestamp, "Från borttagen chatt: $title", null) }
+                m.media?.takeIf { !it.pending }?.let { ArchiveEntry(it, m.timestamp, "Från borttagen chatt: $title", null) }
             }
             if (keep.isNotEmpty()) {
                 _kept.update { list -> (list + keep).distinctBy { it.media.path } }
@@ -226,6 +235,12 @@ class Repository(private val root: File) {
                 chat?.messages?.forEach { m -> m.audioPath?.let { File(it).delete() } }
             }
         }
+    }
+
+    /** Lägger en bild/video direkt i arkivet (t.ex. om chatten raderades medan den skapades). */
+    fun keepInArchive(entry: ArchiveEntry) {
+        _kept.update { list -> (list + entry).distinctBy { it.media.path } }
+        saveKept()
     }
 
     private fun saveKept() {

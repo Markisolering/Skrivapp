@@ -327,6 +327,13 @@ class AiService(private val repo: Repository) {
      * Gör en bildprompt redo: tar reda på vilka karaktärer som är med och lägger till hur
      * de ser ut enligt inställningen [AppSettings.imageLikeness].
      */
+    /** Vilka karaktärer som är med på en bild (snabbt, utan AI) – för spärren mot dubbletter. */
+    fun peopleIn(prompt: String, chat: Chat?, sender: Character?): List<String> {
+        val all = repo.characters.value
+        val candidates = chat?.participantIds?.mapNotNull { id -> all.firstOrNull { it.id == id } } ?: all
+        return PromptBuilder.peopleInImage(prompt, candidates, sender).map { it.id }
+    }
+
     suspend fun prepareImage(
         prompt: String,
         chat: Chat?,

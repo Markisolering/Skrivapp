@@ -39,6 +39,8 @@ data class Media(
     val origin: Origin? = null,
     /** Id för karaktärerna som finns med på bilden/videon. */
     val people: List<String> = emptyList(),
+    /** Bilden/videon skapas fortfarande i bakgrunden (path är tom tills den är klar). */
+    val pending: Boolean = false,
 )
 
 /** Uppgift om vilken AI (leverantör och modell) som skapade något. */

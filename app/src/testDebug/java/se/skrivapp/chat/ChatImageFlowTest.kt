@@ -58,7 +58,7 @@ class ChatImageFlowTest {
         val deadline = System.currentTimeMillis() + 15_000
         do {
             shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20)
-        } while (app.engine.isBusy("img") && System.currentTimeMillis() < deadline)
+        } while ((app.engine.isBusy("img") || app.engine.hasMediaJobs()) && System.currentTimeMillis() < deadline)
         shadowOf(Looper.getMainLooper()).idle()
         server.shutdown()
         return app to requests

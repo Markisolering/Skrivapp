@@ -37,6 +37,8 @@ class ChatEngine(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val jobs = mutableMapOf<String, Job>()
+    /** Meddelanden du skrev medan karaktärerna svarade (värde = tilltalade, null = alla). */
+    private val queued = mutableMapOf<String, List<String>?>()
 
     /** Vad som pågår per chatt, t.ex. "Astrid skriver…". */
     val status = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -45,6 +47,9 @@ class ChatEngine(
     val playingMessageId = MutableStateFlow<String?>(null)
 
     fun isBusy(chatId: String) = jobs[chatId]?.isActive == true
+
+    /** Skapas bilder/videor i bakgrunden just nu? */
+    fun hasMediaJobs() = mediaJobs.values.any { it.isActive }
 
     private fun setStatus(chatId: String, text: String?) {
         status.update { if (text == null) it - chatId else it + (chatId to text) }
@@ -102,6 +107,11 @@ class ChatEngine(
                 // Ta bara bort jobbet om det fortfarande är vårt (ett nytt kan redan ha startat).
                 if (jobs[chatId] === self) jobs.remove(chatId)
                 work.end(token, done, chatId)
+                // Skrev du något medan de svarade? Svara på det nu.
+                if (queued.containsKey(chatId) && !isBusy(chatId)) {
+                    val only = queued.remove(chatId)
+                    runRound(chatId, only, conversation = only == null)
+                }
             }
         }
         jobs[chatId] = self
@@ -118,6 +128,11 @@ class ChatEngine(
         // Nämner du någon vid namn svarar bara den/de (även om de är pausade).
         val participants = chat.participantIds.mapNotNull { repo.character(it) }
         val addressed = if (text.isNotBlank()) Addressees.find(text, participants) else null
+        if (isBusy(chatId)) {
+            // Karaktärerna håller på att svara: besvara ditt meddelande direkt när de är klara.
+            queued[chatId] = addressed
+            return
+        }
         runRound(chatId, addressed, conversation = addressed == null)
     }
 
@@ -211,54 +226,37 @@ class ChatEngine(
         val replyText = ImageTag.strip(result.text)
 
         // Reserv: du bad om en bild och karaktären säger att den skickar en men glömde raden
-        // [BILD: …] – skapa bilden ändå (högst en sådan per omgång).
-        if (imagePrompt == null && allowImages && replyText.isNotBlank() && ai.canGenerateImages() &&
+        // [BILD: …] – skapa bilden ändå (högst en sådan per omgång). Prompten skrivs i bakgrunden.
+        val fallback = imagePrompt == null && allowImages && replyText.isNotBlank() && ai.canGenerateImages() &&
             userAskedForImage(chatId) && ImageTag.claimsSending(replyText) && !imageSentThisRound(chatId, msg.id)
-        ) {
-            setStatus(chatId, "${speaker.name} skickar en bild…")
-            imagePrompt = runCatching { ai.imagePromptFromReply(current(chatId) ?: chat, speaker, replyText) }.getOrNull()
-        }
+        // Är alla på bilden redan med på en bild i den här omgången (de är tillsammans) behövs ingen ny.
+        val people = imagePrompt?.let { ai.peopleIn(it, current(chatId), speaker) }.orEmpty()
+        val duplicate = imagePrompt != null && alreadyPictured(chatId, msg.id, people)
+        val wantsImage = (imagePrompt != null && !duplicate) || fallback
         val finalText = when {
             replyText.isNotBlank() -> replyText
-            imagePrompt != null -> ""
+            duplicate -> "📷 ↑"
+            wantsImage -> ""
             result.refused -> "(Svaret stoppades av modellens säkerhetsfilter.)"
             else -> "…"
         }
         updateMessage(chatId, msg.id) {
             it.copy(
                 text = finalText,
-                pending = imagePrompt != null && finalText.isBlank(),
+                pending = false,
                 error = result.refused && result.text.isBlank(),
                 origin = result.origin,
+                // Platshållare: bilden skapas i bakgrunden och dyker upp när den är klar.
+                media = if (wantsImage) Media(MediaType.IMAGE, "", imagePrompt.orEmpty(), null, people, pending = true) else it.media,
             )
         }
-
-        if (imagePrompt != null) run replyAsImage@{
-            setStatus(chatId, "${speaker.name} skickar en bild…")
-            try {
-                val prepared = ai.prepareImage(imagePrompt, current(chatId), sender = speaker)
-                // Finns alla på bilden redan med på en bild i den här omgången (de är tillsammans)
-                // behövs ingen ny – en bild räcker. Är de på olika platser får var och en skicka sin.
-                if (alreadyPictured(chatId, msg.id, prepared.people)) {
-                    updateMessage(chatId, msg.id) { it.copy(pending = false, text = it.text.ifBlank { "📷 ↑" }) }
-                    return@replyAsImage
-                }
-                val gen = ai.generateImage(prepared.prompt, references = prepared.references)
-                updateMessage(chatId, msg.id) {
-                    it.copy(
-                        pending = false,
-                        media = Media(MediaType.IMAGE, gen.file.absolutePath, imagePrompt, gen.origin, prepared.people),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Visa orsaken i meddelandet så att den inte bara blinkar förbi.
-                val reason = "⚠️ Bilden kunde inte skapas: ${e.message ?: e.javaClass.simpleName}"
-                updateMessage(chatId, msg.id) {
-                    it.copy(pending = false, text = if (it.text.isBlank()) reason else it.text + "\n\n" + reason)
-                }
-                setError(chatId, "${speaker.name} kunde inte skicka bilden: ${e.message}")
+        if (wantsImage) {
+            val prompt = imagePrompt
+            startMediaJob(
+                chatId, msg.id, MediaType.IMAGE, sender = speaker,
+                doneText = "${speaker.name} skickade en bild i ${title(chatId)}",
+            ) {
+                prompt ?: ai.imagePromptFromReply(current(chatId) ?: chat, speaker, replyText)
             }
         }
 
@@ -318,6 +316,7 @@ class ChatEngine(
     }
 
     fun stop(chatId: String) {
+        queued.remove(chatId)
         jobs.remove(chatId)?.cancel()
         conversing.update { it - chatId }
         AudioPlayer.stop()
@@ -369,33 +368,69 @@ class ChatEngine(
      */
     fun generateMedia(chatId: String, type: MediaType, prompt: String, senderId: String?) {
         val what = if (type == MediaType.IMAGE) "bild" else "video"
-        launch(chatId, "Skapar $what…", { "Din $what i ${title(chatId)} är klar" }) {
-            val chat = current(chatId) ?: return@launch
-            val basePrompt = prompt.trim().ifBlank {
-                setStatus(chatId, "Beskriver scenen…")
-                ai.scenePrompt(chat, forVideo = type == MediaType.VIDEO)
-            }
-            val sender = senderId?.let { repo.character(it) }
-            setStatus(chatId, "Förbereder $what…")
-            val prepared = ai.prepareImage(basePrompt, chat, sender = sender)
-            val gen = when (type) {
-                MediaType.IMAGE -> {
-                    setStatus(chatId, "Genererar bild…")
-                    ai.generateImage(prepared.prompt, references = prepared.references)
-                }
-                MediaType.VIDEO -> {
-                    setStatus(chatId, "Genererar video… (kan ta några minuter)")
-                    ai.generateVideo(prepared.prompt, references = prepared.references) { p -> setStatus(chatId, p) }
-                }
-            }
-            addMessage(
-                chatId,
-                Message(
-                    sender = if (senderId == null) Sender.USER else Sender.CHARACTER,
-                    characterId = senderId,
-                    media = Media(type, gen.file.absolutePath, basePrompt, gen.origin, prepared.people),
-                ),
-            )
+        val sender = senderId?.let { repo.character(it) }
+        // Meddelandet läggs in direkt; bilden/videon byggs i bakgrunden och fylls i när den är klar.
+        val msg = Message(
+            sender = if (senderId == null) Sender.USER else Sender.CHARACTER,
+            characterId = senderId,
+            media = Media(type, "", prompt.trim(), null, pending = true),
+        )
+        addMessage(chatId, msg)
+        startMediaJob(chatId, msg.id, type, sender = sender, doneText = "Din $what i ${title(chatId)} är klar") {
+            prompt.trim().ifBlank { ai.scenePrompt(current(chatId) ?: error("Chatten finns inte"), forVideo = type == MediaType.VIDEO) }
         }
+    }
+
+    /** Pågående bild-/videojobb per meddelande – de avbryts inte när du skriver eller lämnar appen. */
+    private val mediaJobs = mutableMapOf<String, Job>()
+
+    /**
+     * Skapar en bild/video i bakgrunden, oberoende av chattens svar. Platshållaren i
+     * meddelandet [messageId] ersätts med resultatet, eller med ett felmeddelande.
+     */
+    private fun startMediaJob(
+        chatId: String,
+        messageId: String,
+        type: MediaType,
+        sender: se.skrivapp.data.Character?,
+        doneText: String,
+        prompt: suspend () -> String,
+    ) {
+        val what = if (type == MediaType.IMAGE) "bild" else "video"
+        val token = work.begin("Skapar $what…")
+        var self: Job? = null
+        self = scope.launch {
+            var done: String? = null
+            try {
+                val finalPrompt = prompt()
+                val prepared = ai.prepareImage(finalPrompt, current(chatId), sender = sender)
+                val gen = when (type) {
+                    MediaType.IMAGE -> ai.generateImage(prepared.prompt, references = prepared.references)
+                    MediaType.VIDEO -> ai.generateVideo(prepared.prompt, references = prepared.references) { p -> work.update(p) }
+                }
+                val media = Media(type, gen.file.absolutePath, finalPrompt, gen.origin, prepared.people)
+                if (current(chatId)?.messages?.any { it.id == messageId } == true) {
+                    updateMessage(chatId, messageId) { it.copy(media = media) }
+                } else {
+                    // Chatten eller meddelandet raderades medan den skapades: spara den i arkivet.
+                    repo.keepInArchive(se.skrivapp.data.ArchiveEntry(media, System.currentTimeMillis(), "Från borttagen chatt", null))
+                }
+                done = doneText
+            } catch (e: CancellationException) {
+                updateMessage(chatId, messageId) { it.copy(media = null) }
+                throw e
+            } catch (e: Exception) {
+                val reason = "⚠️ ${if (type == MediaType.IMAGE) "Bilden" else "Videon"} kunde inte skapas: ${e.message ?: e.javaClass.simpleName}"
+                updateMessage(chatId, messageId) {
+                    it.copy(media = null, text = if (it.text.isBlank()) reason else it.text + "\n\n" + reason)
+                }
+                setError(chatId, reason.removePrefix("⚠️ "))
+                done = "Något gick fel med en $what i ${title(chatId)}"
+            } finally {
+                if (mediaJobs[messageId] === self) mediaJobs.remove(messageId)
+                work.end(token, done, chatId)
+            }
+        }
+        mediaJobs[messageId] = self
     }
 }
