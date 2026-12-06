@@ -187,6 +187,8 @@ class ScreenshotTest {
         shot("10-installningar-hela") { SettingsScreen {} }
     }
 
+    @Test fun scenarioForm() { shot("12-slumpa") { ScenarioScreen({}, {}) } }
+
     @Test fun characterEdit() {
         val app = org.robolectric.RuntimeEnvironment.getApplication() as SkrivApp
         val id = app.repo.characters.value[0].id

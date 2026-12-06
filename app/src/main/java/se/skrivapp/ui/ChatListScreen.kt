@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Settings
@@ -52,6 +53,7 @@ fun ChatListScreen(
     openSettings: () -> Unit,
     openStudio: () -> Unit = {},
     openArchive: () -> Unit = {},
+    openScenario: () -> Unit = {},
 ) {
     val application = app()
     val repo = application.repo
@@ -79,7 +81,10 @@ fun ChatListScreen(
             GlassIconButton(Icons.Default.Settings, "Inställningar", openSettings, badge = update != null)
         },
         floating = {
-            GlassButton("Ny chatt", onClick = { showNew = true }, prominent = true, icon = Icons.Default.Add)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton("Slumpa", onClick = openScenario, icon = Icons.Default.Casino)
+                GlassButton("Ny chatt", onClick = { showNew = true }, prominent = true, icon = Icons.Default.Add)
+            }
         },
     ) { padding ->
         if (chats.isEmpty()) {
