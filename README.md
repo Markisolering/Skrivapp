@@ -36,6 +36,9 @@ Appen kan också generera bilder, videor och röster.
 - **Arkiv** (bildikonen i chattlistan): alla bilder och videor från chattarna och Studio. Tryck för att
   visa (med vilken AI som gjorde den), håll in för att välja flera. Raderas de här försvinner de överallt. Raderar du en chatt finns
   dess bilder och videor kvar i arkivet ("Från borttagen chatt: …").
+- **Slumpa scenario** (🎲 Slumpa i chattlistan): välj antal karaktärer, kön och – helt eller delvis –
+  namn och utseende, samt tema. Välj vad AI:n ska skapa: fylla i utseende, relationer, sammanhang, mål och
+  porträtt. Personligheter skapas alltid. Förhandsvisa, slumpa igen eller skapa karaktärerna och chatten direkt.
 - **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
   karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
   den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.

@@ -7,6 +7,7 @@ import se.skrivapp.ai.AiService
 import se.skrivapp.background.BackgroundWork
 import se.skrivapp.chat.ChatEngine
 import se.skrivapp.data.Repository
+import se.skrivapp.studio.ScenarioMaker
 import se.skrivapp.studio.Studio
 import se.skrivapp.update.Updater
 
@@ -23,6 +24,8 @@ class SkrivApp : Application() {
         private set
     lateinit var studio: Studio
         private set
+    lateinit var scenarios: ScenarioMaker
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -32,6 +35,7 @@ class SkrivApp : Application() {
         work = BackgroundWork(this)
         engine = ChatEngine(repo, ai, work)
         studio = Studio(repo, ai, work)
+        scenarios = ScenarioMaker(repo, ai, work)
 
         // Håll koll på om appen syns, så att notiser bara visas när den ligger i bakgrunden.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

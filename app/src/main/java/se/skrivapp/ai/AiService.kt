@@ -216,6 +216,37 @@ class AiService(private val repo: Repository) {
         return text.ifBlank { reply }
     }
 
+    /**
+     * Text-AI för verktyg (t.ex. Slumpa scenario): standard-AI:n, eller – om den är Ex-Human,
+     * som bara kan rollspela – den första andra text-AI som har en nyckel.
+     */
+    fun toolTextProvider(s: AppSettings = settings): String {
+        if (s.chatProvider != Provider.EXHUMAN) return s.chatProvider
+        return listOf(
+            Provider.ANTHROPIC to s.anthropicApiKey, Provider.OPENAI to s.openAiApiKey,
+            Provider.GROK to s.grokApiKey, Provider.CUSTOM to s.customBaseUrl,
+        ).firstOrNull { it.second.isNotBlank() }?.first
+            ?: throw AiException("Slumpa scenario behöver en text-AI (Anthropic, OpenAI, Grok eller Egen AI). Ex-Human kan bara rollspela.")
+    }
+
+    /** Skapar ett slumpat scenario: karaktärer, och vid val utseende, relationer, sammanhang och mål. */
+    suspend fun generateScenario(req: ScenarioRequest): Scenario {
+        val s = settings
+        val provider = toolTextProvider(s)
+        val (system, turns) = Scenario.prompt(req)
+        val text = chatBackend(s, provider).stream(system, turns) {}.text
+        val scenario = Scenario.parse(text)
+        // Det du själv angav vinner alltid (namn, kön, och utseende när AI:n inte ska fylla i).
+        return scenario.copy(characters = scenario.characters.take(req.slots.size).mapIndexed { i, c ->
+            val slot = req.slots.getOrNull(i) ?: return@mapIndexed c
+            c.copy(
+                name = slot.name.trim().ifBlank { c.name },
+                gender = slot.gender.ifBlank { c.gender },
+                appearance = if (!req.fillAppearance) slot.appearance.trim() else c.appearance,
+            )
+        })
+    }
+
     /** Ber textmodellen skriva en bild-/videoprompt som beskriver den aktuella scenen. */
     suspend fun scenePrompt(chat: Chat, forVideo: Boolean): String {
         val s = settings

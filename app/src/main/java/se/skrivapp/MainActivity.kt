@@ -22,6 +22,7 @@ import se.skrivapp.ui.CharacterEditScreen
 import se.skrivapp.ui.CharactersScreen
 import se.skrivapp.ui.ChatListScreen
 import se.skrivapp.ui.ChatScreen
+import se.skrivapp.ui.ScenarioScreen
 import se.skrivapp.ui.SettingsScreen
 import se.skrivapp.ui.StudioScreen
 import se.skrivapp.ui.theme.SkrivTheme
@@ -67,6 +68,13 @@ private fun AppNav(openChat: MutableState<String?>) {
                 openSettings = { nav.navigate("settings") },
                 openStudio = { nav.navigate("studio") },
                 openArchive = { nav.navigate("archive") },
+                openScenario = { nav.navigate("scenario") },
+            )
+        }
+        composable("scenario") {
+            ScenarioScreen(
+                back = { nav.popBackStack() },
+                openChat = { id -> nav.navigate("chat/$id") { popUpTo("chats") } },
             )
         }
         composable("archive") {
