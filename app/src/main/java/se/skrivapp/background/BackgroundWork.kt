@@ -71,7 +71,8 @@ class BackgroundWork(private val context: Context) {
     }
 
     @Synchronized
-    fun end(id: Int, doneText: String? = null, chatId: String? = null) {
+    /** @param route skärm att öppna från notisen (t.ex. "scenario"), annars chatten [chatId]. */
+    fun end(id: Int, doneText: String? = null, chatId: String? = null, route: String? = null) {
         active.remove(id)
         if (active.isEmpty()) {
             GenerationService.requestStop()
@@ -84,7 +85,7 @@ class BackgroundWork(private val context: Context) {
                 .setContentTitle("Skrivapp")
                 .setContentText(doneText)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(doneText))
-                .setContentIntent(openApp(context, chatId))
+                .setContentIntent(openApp(context, chatId, route))
                 .setAutoCancel(true)
                 .build()
             notify(doneIds.incrementAndGet(), n)
@@ -104,13 +105,17 @@ class BackgroundWork(private val context: Context) {
         const val WORK_ID = 1
         const val EXTRA_TEXT = "text"
         const val EXTRA_CHAT = "chatId"
+        const val EXTRA_ROUTE = "route"
 
-        fun openApp(context: Context, chatId: String?): PendingIntent {
+        fun openApp(context: Context, chatId: String?, route: String? = null): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .apply { if (chatId != null) putExtra(EXTRA_CHAT, chatId) }
+                .apply {
+                    if (chatId != null) putExtra(EXTRA_CHAT, chatId)
+                    if (route != null) putExtra(EXTRA_ROUTE, route)
+                }
             return PendingIntent.getActivity(
-                context, chatId?.hashCode() ?: 0, intent,
+                context, (route ?: chatId)?.hashCode() ?: 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }

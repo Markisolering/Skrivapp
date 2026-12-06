@@ -39,6 +39,8 @@ Appen kan också generera bilder, videor och röster.
 - **Slumpa scenario** (🎲 Slumpa i chattlistan): välj antal karaktärer, kön och – helt eller delvis –
   namn och utseende, samt tema. Välj vad AI:n ska skapa: fylla i utseende, relationer, sammanhang, mål och
   porträtt. Personligheter skapas alltid. Förhandsvisa, slumpa igen eller skapa karaktärerna och chatten direkt.
+  Välj vilken AI som slumpar (OpenAI, Anthropic, Grok eller Egen AI). Slumpningen körs i bakgrunden – du kan
+  lämna appen och får en notis när scenariot är klart; tryck på notisen för att komma till förhandsvisningen.
 - **Studio** (stjärnikonen i chattlistan): beskriv bilder och videor fritt, utanför chattarna. Du kan ta med
   karaktärernas utseende. Allt hamnar i ett galleri; håll fingret på en bild för att se vilken AI som skapade
   den, spara den i telefonens galleri eller använda prompten igen. Genereringen fortsätter i bakgrunden.
