@@ -230,9 +230,15 @@ class AiService(private val repo: Repository) {
     }
 
     /** Skapar ett slumpat scenario: karaktärer, och vid val utseende, relationer, sammanhang och mål. */
-    suspend fun generateScenario(req: ScenarioRequest): Scenario {
+    /** Text-AI som kan slumpa scenarier (har nyckel/adress). Ex-Human kan bara rollspela. */
+    fun scenarioProviders(s: AppSettings = settings): List<String> = listOf(
+        Provider.ANTHROPIC to s.anthropicApiKey, Provider.OPENAI to s.openAiApiKey,
+        Provider.GROK to s.grokApiKey, Provider.CUSTOM to s.customBaseUrl,
+    ).filter { it.second.isNotBlank() }.map { it.first }
+
+    suspend fun generateScenario(req: ScenarioRequest, provider: String? = null): Scenario {
         val s = settings
-        val provider = toolTextProvider(s)
+        val provider = provider ?: toolTextProvider(s)
         val (system, turns) = Scenario.prompt(req)
         val text = chatBackend(s, provider).stream(system, turns) {}.text
         val scenario = Scenario.parse(text)

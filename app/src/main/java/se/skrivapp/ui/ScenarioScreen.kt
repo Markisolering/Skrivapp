@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -56,61 +57,75 @@ fun ScenarioScreen(back: () -> Unit, openChat: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    var count by remember { mutableIntStateOf(2) }
-    val slots = remember { mutableStateListOf(*Array(6) { ScenarioSlot() }) }
-    var theme by remember { mutableStateOf("") }
-    var fillAppearance by remember { mutableStateOf(true) }
-    var relationships by remember { mutableStateOf(true) }
-    var setting by remember { mutableStateOf(true) }
-    var goal by remember { mutableStateOf(true) }
-    var portraits by remember { mutableStateOf(false) }
+    val maker = application.scenarios
+    val state by maker.state.collectAsState()
+    // Formuläret börjar där du var senast (det finns kvar om du lämnar skärmen).
+    val last = remember { maker.lastRequest }
+    var count by remember { mutableIntStateOf(last?.slots?.size ?: 2) }
+    val slots = remember {
+        mutableStateListOf(*Array(6) { i -> last?.slots?.getOrNull(i) ?: ScenarioSlot() })
+    }
+    var theme by remember { mutableStateOf(last?.theme ?: "") }
+    var fillAppearance by remember { mutableStateOf(last?.fillAppearance ?: true) }
+    var relationships by remember { mutableStateOf(last?.relationships ?: true) }
+    var setting by remember { mutableStateOf(last?.setting ?: true) }
+    var goal by remember { mutableStateOf(last?.goal ?: true) }
+    var portraits by remember { mutableStateOf(maker.lastPortraits) }
     val canPortraits = remember { application.ai.canGenerateImages() }
 
-    var result by remember { mutableStateOf<Scenario?>(null) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val loading = job?.isActive == true
+    // Vilken text-AI som slumpar (bara de med nyckel; Ex-Human kan bara rollspela).
+    val providers = remember { application.ai.scenarioProviders() }
+    var provider by remember {
+        mutableStateOf(
+            maker.lastProvider?.takeIf { it in providers }
+                ?: runCatching { application.ai.toolTextProvider() }.getOrNull()?.takeIf { it in providers }
+                ?: providers.firstOrNull()
+        )
+    }
 
-    LaunchedEffect(error) { error?.let { snackbar.showSnackbar(it); error = null } }
+    val result = (state as? se.skrivapp.studio.ScenarioMaker.State.Done)?.scenario
+    val loading = state is se.skrivapp.studio.ScenarioMaker.State.Running
+
+    LaunchedEffect(state) {
+        (state as? se.skrivapp.studio.ScenarioMaker.State.Failed)?.let {
+            snackbar.showSnackbar(it.message)
+            maker.clear()
+        }
+    }
 
     fun generate() {
+        val p = provider ?: return
         val req = ScenarioRequest(
-            slots = slots.take(count), theme = theme,
+            slots = slots.take(count).toList(), theme = theme,
             fillAppearance = fillAppearance, relationships = relationships && count > 1, setting = setting, goal = goal,
         )
-        job = scope.launch {
-            try {
-                result = application.ai.generateScenario(req)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "Något gick fel"
-            } finally {
-                job = null
-            }
-        }
+        maker.lastPortraits = portraits
+        maker.generate(req, p)
     }
 
     GlassScaffold(
         title = if (result != null) "Ditt scenario" else "Slumpa scenario",
-        onBack = { if (result != null) result = null else back() },
+        onBack = { if (result != null) maker.clear() else back() },
         snackbar = snackbar,
         bottomBar = {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (result == null) {
+                if (loading) {
+                    GlassButton("Avbryt", modifier = Modifier.weight(1f), onClick = { maker.cancel() })
+                } else if (result == null) {
                     GlassButton(
-                        if (loading) "Skapar…" else "Slumpa scenario", icon = Icons.Default.Casino, prominent = true,
-                        enabled = !loading, modifier = Modifier.weight(1f), onClick = { generate() },
+                        "Slumpa scenario", icon = Icons.Default.Casino, prominent = true,
+                        enabled = provider != null, modifier = Modifier.weight(1f), onClick = { generate() },
                     )
                 } else {
                     GlassButton("Slumpa igen", icon = Icons.Default.Casino, enabled = !loading,
                         modifier = Modifier.weight(1f), onClick = { generate() })
                     GlassButton("Skapa chatt", icon = Icons.Default.Check, prominent = true, enabled = !loading,
                         modifier = Modifier.weight(1f), onClick = {
-                            val id = application.scenarios.create(result!!, portraits = portraits && canPortraits)
+                            val id = maker.create(result, portraits = portraits && canPortraits)
+                            maker.clear()
                             openChat(id)
                         })
                 }
@@ -126,13 +141,29 @@ fun ScenarioScreen(back: () -> Unit, openChat: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (loading) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = g.accent)
-                    Text("AI:n skapar karaktärer och sammanhang…", Modifier.padding(start = 10.dp), color = g.secondaryText)
+                val name = application.ai.providerName((state as se.skrivapp.studio.ScenarioMaker.State.Running).provider)
+                GlassCard {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = g.accent)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text("$name slumpar ditt scenario…", style = MaterialTheme.typography.titleSmall, color = g.text)
+                            Text(
+                                "Du kan lämna skärmen eller appen – du får en notis när det är klart.",
+                                style = MaterialTheme.typography.bodySmall, color = g.secondaryText,
+                            )
+                        }
+                    }
                 }
             }
             val r = result
-            if (r != null) ScenarioPreview(r) else {
+            if (r != null) {
+                val done = state as se.skrivapp.studio.ScenarioMaker.State.Done
+                Text(
+                    "Slumpat med ${application.ai.providerName(done.provider)}",
+                    style = MaterialTheme.typography.labelMedium, color = g.accent, modifier = Modifier.padding(start = 6.dp),
+                )
+                ScenarioPreview(r)
+            } else if (!loading) {
                 // ---------------------------------------------------------- formulär
                 GlassSection("Hur många?") {
                     Row(
@@ -175,6 +206,20 @@ fun ScenarioScreen(back: () -> Unit, openChat: (String) -> Unit) {
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
+                }
+                GlassSection(
+                    "Slumpa med",
+                    footer = if (providers.isEmpty()) "Lägg in en nyckel för Anthropic, OpenAI, Grok eller Egen AI under Inställningar."
+                    else "Vilken text-AI som skapar scenariot. Ex-Human kan bara rollspela och finns därför inte här.",
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        providers.forEach { p ->
+                            GlassPill(application.ai.providerName(p), provider == p, { provider = p })
+                        }
+                    }
                 }
                 GlassSection(
                     "Låt AI:n skapa",

@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        openChat.value = intent?.getStringExtra(BackgroundWork.EXTRA_CHAT)
+        openChat.value = intent?.let(::targetRoute)
         // Notiser behövs för att visa att bilder/video skapas i bakgrunden (Android 13+).
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -47,17 +47,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(BackgroundWork.EXTRA_CHAT)?.let { openChat.value = it }
+        targetRoute(intent)?.let { openChat.value = it }
     }
 }
+
+/** Skärmen som en notis vill öppna: en särskild skärm, eller en chatt. */
+private fun targetRoute(intent: Intent): String? =
+    intent.getStringExtra(BackgroundWork.EXTRA_ROUTE)
+        ?: intent.getStringExtra(BackgroundWork.EXTRA_CHAT)?.let { "chat/$it" }
 
 @Composable
 private fun AppNav(openChat: MutableState<String?>) {
     val nav = rememberNavController()
     LaunchedEffect(openChat.value) {
-        openChat.value?.let { id ->
+        openChat.value?.let { route ->
             openChat.value = null
-            nav.navigate("chat/$id") { launchSingleTop = true }
+            nav.navigate(route) { launchSingleTop = true }
         }
     }
     NavHost(navController = nav, startDestination = "chats") {

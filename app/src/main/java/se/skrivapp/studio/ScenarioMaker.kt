@@ -4,7 +4,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import se.skrivapp.ai.ScenarioRequest
 import se.skrivapp.ai.AiService
 import se.skrivapp.ai.Scenario
 import se.skrivapp.background.BackgroundWork
@@ -17,6 +20,64 @@ import se.skrivapp.data.Repository
 class ScenarioMaker(private val repo: Repository, private val ai: AiService, private val work: BackgroundWork) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Läget för slumpningen – lever i appen, så den fortsätter när man lämnar skärmen eller appen. */
+    sealed interface State {
+        data object Idle : State
+        data class Running(val provider: String) : State
+        data class Done(val scenario: Scenario, val provider: String) : State
+        data class Failed(val message: String) : State
+    }
+
+    val state = MutableStateFlow<State>(State.Idle)
+
+    /** Senaste formuläret, så att det finns kvar när man kommer tillbaka. */
+    var lastRequest: ScenarioRequest? = null
+        private set
+    var lastProvider: String? = null
+        private set
+    var lastPortraits: Boolean = false
+
+    private var job: Job? = null
+
+    /**
+     * Slumpar i bakgrunden med vald text-AI. Ligger appen i bakgrunden när den är klar
+     * kommer en notis som öppnar förhandsvisningen.
+     */
+    fun generate(req: ScenarioRequest, provider: String) {
+        if (job?.isActive == true) return
+        lastRequest = req
+        lastProvider = provider
+        val name = ai.providerName(provider)
+        state.value = State.Running(provider)
+        val token = work.begin("Slumpar scenario med $name…")
+        job = scope.launch {
+            var done: String? = null
+            try {
+                val scenario = ai.generateScenario(req, provider)
+                state.value = State.Done(scenario, provider)
+                done = "Ditt scenario${scenario.title.takeIf { it.isNotBlank() }?.let { " \"$it\"" }.orEmpty()} är klart – tryck för att se det"
+            } catch (e: CancellationException) {
+                state.value = State.Idle
+                throw e
+            } catch (e: Exception) {
+                state.value = State.Failed(e.message ?: "Något gick fel")
+                done = "Slumpningen misslyckades: ${e.message}"
+            } finally {
+                work.end(token, done, route = "scenario")
+            }
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        state.value = State.Idle
+    }
+
+    /** Tillbaka till formuläret (t.ex. efter att chatten skapats). */
+    fun clear() {
+        if (job?.isActive != true) state.value = State.Idle
+    }
 
     /**
      * Skapar karaktärerna och chatten och returnerar chattens id.
